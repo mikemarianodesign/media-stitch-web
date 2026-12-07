@@ -102,24 +102,27 @@ export class Media {
   /** Every frame of every clip, forwards, decoding each only once. */
   async *sequence(board: Board): AsyncGenerator<{ n: number; t: number; frames: Map<string, Frame> }> {
     const total = Math.round(board.duration * FPS)
-    const readers = await Promise.all(clips(board).map(async l => {
+    // A computer can only decode so many videos at once, so each is opened when it appears and closed when it has gone.
+    const readers = clips(board).map(l => {
       const wanted: number[] = []
-      for (let n = 0; n < total; n++) if (isVisible(l, board, n / FPS)) wanted.push(sourceTime(l, n / FPS))
-      return { l, it: (await this.sink(l)).canvasesAtTimestamps(wanted), last: undefined as Frame | undefined }
-    }))
+      for (let n = 0; n < total; n++) if (isVisible(l, board, n / FPS)) wanted.push(n)
+      return { l, wanted: new Set(wanted), end: wanted.at(-1) ?? -1, it: undefined as ReturnType<CanvasSink['canvasesAtTimestamps']> | undefined, last: undefined as Frame | undefined }
+    })
     try {
       for (let n = 0; n < total; n++) {
         const t = n / FPS, frames = new Map<string, Frame>()
         for (const r of readers) {
-          if (!isVisible(r.l, board, t)) continue
-          const next = await r.it.next()
+          if (!r.wanted.has(n)) continue
+          r.it ??= (await this.sink(r.l)).canvasesAtTimestamps([...r.wanted].map(n => sourceTime(r.l, n / FPS)))
+          const next = await r.it.next().catch(e => { throw new Error(`${r.l.name} (${r.l.media}) at ${t.toFixed(2)} s: ${e.message}`) })
           if (!next.done && next.value) r.last = next.value.canvas
           if (r.last) frames.set(r.l.id, r.last)
         }
         yield { n, t, frames }
+        for (const r of readers) if (r.it && n >= r.end) { await r.it.return(); r.it = undefined }
       }
     } finally {
-      for (const r of readers) await r.it.return()
+      for (const r of readers) await r.it?.return()
     }
   }
 
