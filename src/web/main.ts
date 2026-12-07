@@ -6,6 +6,7 @@ import { Renderer } from '../render/skia.ts'
 import { crop, finishTyping, overlay, point, startEditing, type } from './edit.ts'
 import { icon, setIcon } from './icons.ts'
 import { actions, inspector, setFonts } from './inspector.ts'
+import { layers, startLayers, toggleLayers } from './layers.ts'
 import { Media, clips } from './media.ts'
 import { exportVideo, screenshot } from './output.ts'
 import { app, arrived, board, change, changed, commit, doc, now, onChange, post, select, selected } from './state.ts'
@@ -162,7 +163,7 @@ onChange(() => {
   const b = board(), next = `${b?.id} ${b?.width} ${b?.height}`
   if (next !== size) { size = next; fit() } else draw()
   if (app.playing) return
-  boards(); overlay(); timeline(); inspector(); ticks(); tools()
+  boards(); overlay(); layers(); timeline(); inspector(); ticks(); tools()
   $('record').classList.toggle('on', app.recording)
   document.body.classList.toggle('recording', app.recording)
 }, s => toast(s))
@@ -311,6 +312,7 @@ addEventListener('keydown', e => {
   if (mod && key === 'd') return run(actions.duplicate)
   if (mod && key === 'a') return run(() => select((board()?.layers ?? []).filter(l => !l.locked).map(l => l.id)))
   if (mod && (key === ']' || key === '[')) return run(() => { commit(selected().map(l => ({ op: 'order', layer: l.id, to: key === ']' ? 'forward' : 'backward' }))) })
+  if (mod && key === '\\') return run(toggleLayers)
   if (mod) return
   if (e.code === 'Space') return run(() => { if (!e.repeat) app.playing ? pause() : play() })
   if (key === 'delete' || key === 'backspace') return run(actions.remove)
@@ -329,6 +331,7 @@ addEventListener('keydown', e => {
   if (kind && !e.repeat) run(() => add(kind))
 })
 startEditing(pause)
+startLayers(pause)
 startTimeline({ seek, pause })
 
 const ruler = $('ruler')

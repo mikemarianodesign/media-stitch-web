@@ -34,6 +34,8 @@ export function overlay() {
   if (app.guides.y !== null) line([0, app.guides.y], [b.width, app.guides.y], 'guide')
   if (app.playing || app.editing) { if (app.editing) placeEditor(); return }
   const ls = selected().filter(l => l.type !== 'audio').map(now)
+  const over = b.layers.find(l => l.id === app.hover && l.type !== 'audio' && !app.selection.has(l.id) && isVisible(l, b, app.time))
+  if (over) add('polygon', { points: corners(now(over)).map(p => px(p).join()).join(' '), class: 'outline' })
   for (const l of ls) add('polygon', { points: corners(l).map(p => px(p).join()).join(' '), class: 'outline' })
   if (ls.length !== 1 || ls[0]!.locked) return
   const l = ls[0]!

@@ -20,6 +20,8 @@ export const app = {
   editing: null as string | null,
   /** The picture being cropped. */
   cropping: null as string | null,
+  /** The layer pointed at in the layers panel. */
+  hover: null as string | null,
   guides: { x: null as number | null, y: null as number | null },
 }
 

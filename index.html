@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="/src/web/style.css">
 <body>
   <header>
+    <button id="panel" class="plain" data-icon="left_panel_close" title="Hide layers (⌘\)"></button>
     <span class="file" data-icon="folder_open"><select id="files" aria-label="File"></select></span>
     <button id="new" class="plain" data-icon="note_add" title="New file"></button>
     <span class="rule"></span>
@@ -18,6 +19,11 @@
     <button id="connect" data-icon="smart_toy">Connect agent</button>
     <button id="export" class="primary" data-icon="download" title="Export this board as an MP4">Export</button>
   </header>
+  <aside id="layers">
+    <h2><span>Layers</span></h2>
+    <div class="box find" data-icon="search"><input id="findlayer" placeholder="Find" aria-label="Find a layer" autocomplete="off" spellcheck="false"></div>
+    <div id="layerlist" role="listbox" aria-label="Layers" aria-multiselectable="true"></div>
+  </aside>
   <main id="stage">
     <canvas id="canvas"></canvas>
     <svg id="overlay"></svg>

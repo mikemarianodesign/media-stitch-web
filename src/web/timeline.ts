@@ -148,7 +148,7 @@ function reorder(d: Drag, y: number): any[] {
   return [{ op: 'order', layer: d.l.id, index: n - 1 - at }]
 }
 
-function rename(l: Layer, name: HTMLElement) {
+export function rename(l: Layer, name: HTMLElement) {
   const input = document.createElement('input')
   input.value = l.name
   let done = false

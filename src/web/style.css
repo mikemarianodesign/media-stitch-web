@@ -1,6 +1,6 @@
 :root { color-scheme: dark; --bg: #1e1e1e; --panel: #2c2c2c; --field: #383838; --hover: #434343; --line: #444; --text: #fff; --dim: #b3b3b3; --accent: #36b5a5; --key: #f0c36a; --name: 262px }
 * { box-sizing: border-box }
-body { margin: 0; height: 100vh; display: grid; overflow: hidden; grid-template: 48px minmax(0, 1fr) minmax(120px, 32vh) / minmax(0, 1fr) 264px; background: var(--bg); color: var(--text); font: 12px/1.4 Inter, system-ui, sans-serif }
+body { margin: 0; height: 100vh; display: grid; overflow: hidden; grid-template: 48px minmax(0, 1fr) minmax(120px, 32vh) / 220px minmax(0, 1fr) 264px; background: var(--bg); color: var(--text); font: 12px/1.4 Inter, system-ui, sans-serif }
 header, #transport { display: flex; align-items: center; gap: 4px; padding: 0 12px; background: var(--panel) }
 header, #timeline { grid-column: 1 / -1 }
 header { border-bottom: 1px solid var(--line); min-width: 0 }
@@ -22,6 +22,14 @@ input[type=number] { appearance: textfield; -moz-appearance: textfield } input::
 nav { display: flex; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none } nav button { background: none; color: var(--dim) } nav button:hover { background: var(--field) }
 nav button[aria-pressed=true] { background: var(--field); color: var(--text) }
 
+body.nolayers { grid-template-columns: 0 minmax(0, 1fr) 264px } body.nolayers #layers { visibility: hidden }
+#layers { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden }
+#layers h2 { font-size: 12px; font-weight: 600; margin: 0; padding: 12px 14px 8px } .find { margin: 0 10px 8px; flex: none } .find > .icon { width: 28px; color: var(--dim) } .find svg { width: 16px; height: 16px }
+#layerlist { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; position: relative; padding-bottom: 20px; user-select: none } #layerlist p { margin: 8px 14px; color: var(--dim) }
+.layer { display: flex; align-items: center; height: 30px; padding-right: 6px; touch-action: none } .layer .name { flex: 1; color: var(--text) } .layer .name .icon { color: var(--dim) }
+.layer.away .name { opacity: .5 } .layer.off .name { opacity: .35 } .layer:hover { background: #ffffff0d } .layer.on { background: #36b5a538 } .layer.on .name { opacity: 1 }
+.layer:hover .toggle { opacity: 1 }
+#dropline { position: absolute; left: 10px; right: 10px; height: 2px; border-radius: 1px; background: var(--accent); pointer-events: none }
 #stage { position: relative; display: grid; place-items: center; padding: 20px 20px 76px; overflow: hidden; touch-action: none; user-select: none }
 #stage.drop { outline: 3px solid var(--accent); outline-offset: -3px } body.recording #stage { background: #2a1717 }
 #canvas { box-shadow: 0 8px 40px #0008; display: block }

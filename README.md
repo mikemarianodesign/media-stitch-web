@@ -25,6 +25,7 @@ Then ask for something: "Make a 9:16 ad for my app from the recording in ~/Movie
 
 You and the agent work on the same file. Every change, yours or its, is one undo step.
 
+- **Layers:** on the left, the front one first. Drag to reorder, double-click to rename, and ⇧ or ⌘ to pick several. Layers not on screen at the playhead are dimmed. ⌘\ hides the panel.
 - **Panel:** drag a field's icon or letter sideways to change its number; ⇧ goes ten times faster. The diamond beside a value adds a keyframe.
 - **Canvas:** click to select, drag to move, pull a handle to resize or the knob to rotate. Double-click text to retype it, or a picture or video to crop it. Drop pictures, video and sound straight in. Hold ⌘ (Ctrl) while dragging to turn snapping off, and ⇧ to keep straight lines, proportions or 15° steps.
 - **Timeline:** drag a bar to move a layer in time, its ends to trim it, a diamond to move a keyframe, and a name to reorder. Double-click a name to change it.
