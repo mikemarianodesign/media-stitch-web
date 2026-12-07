@@ -184,11 +184,13 @@ Settings also has the default shape for new files, your fonts, and a switch to k
 
 **Does it cost anything?** The app is free. Your AI agent may have its own cost.
 
-**Does it upload my files?** The app doesn't. Your agent sees screenshots of what it's making, and its provider handles those as it handles the rest of your chat.
+**Does it upload my files?** The app doesn't. The only thing it goes online for is fonts: opening the font menu or using a Google font asks Google for it. Your agent sees screenshots of what it's making, and its provider handles those as it handles the rest of your chat.
 
 **Can I use it without an agent?** Yes. Everything in [Edit it yourself](#edit-it-yourself) works on its own.
 
-**How do I use my own font?** Drop the `.ttf` or `.otf` file on the window.
+**Which fonts can I use?** All of [Google Fonts](https://fonts.google.com), about 1,950 families. Choose one in the font menu or ask your agent for it by name. Each is downloaded the first time it's used, and works offline after that. For any other font, drop the `.ttf` or `.otf` file on the window.
+
+![The font menu, with each name drawn in its own font](docs/fonts.jpg)
 
 **Can I change the style of what it makes?** Yes. The guide it follows is plain text in [`src/server/guide`](src/server/guide).
 
@@ -214,6 +216,7 @@ Frames and auto layout, a brand library, linked boards, chroma key, PNG export, 
 ```bash
 npm run check   # types
 npm test        # tests
+npm run fonts   # update the list of Google Fonts
 ```
 
 | | |

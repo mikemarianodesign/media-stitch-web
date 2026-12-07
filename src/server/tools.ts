@@ -2,6 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { stat } from 'node:fs/promises'
 import { extname, isAbsolute, join } from 'node:path'
 import { z } from 'zod'
+import { CATEGORIES, GOOGLE, findFonts } from '../core/google.ts'
 import { applyEdits, board, describe, insert, setProps } from '../core/edits.ts'
 import { newLayer, type Doc } from '../core/model.ts'
 import type { Page } from './page.ts'
@@ -79,6 +80,12 @@ export function tools(store: Store, page: Page, settings: Settings): McpServer {
     return [text(`Renamed to ${to}`)]
   })
 
+  tool('find_fonts', 'Look through Google Fonts, most popular first. Any of them can be used as a font by name, and is downloaded the first time.',
+    { query: z.string().optional().describe('Part of a name.'), category: z.enum(CATEGORIES as [string, ...string[]]).optional(), limit: z.number().min(1).max(200).optional().describe('Default 40.') }, async a => {
+      const found = findFonts(GOOGLE.filter(f => !a.category || f.category === a.category), a.query ?? ''), n = a.limit ?? 40
+      return [text([...found.slice(0, n).map(f => `${f.family} (${f.category}; ${f.weights.join(' ')})`), ...(found.length > n ? [`and ${found.length - n} more`] : [])].join('\n') || 'None')]
+    })
+
   tool('get_document', 'The open file: boards, layers and keyframes, in the same words the edits take. Values at their default are left out.', {}, async () => [text(describe(doc()))])
 
   tool('apply_edits', `Edit the open file. One call is one undo step; a bad edit is refused with a reason and the rest go on.
@@ -94,7 +101,7 @@ Each edit is one of:
 {op:"board", board?, name?, duration?, background?, preset?}  {op:"addBoard", name, preset}  {op:"deleteBoard", board}
 layer is an id or a unique name, so a layer added earlier in the batch can be named later in it.
 Animatable props: frame, center, x, y, size, rotation, scale, opacity, blur, cornerRadius, fontSize, reveal, volume, fill, textColor, crop [x, y, width, height] in fractions of the picture (animate it for a push-in; null resets).
-Other props: name, hidden, locked (the person cannot pick it up on the canvas; lock backdrops and glows), start, end, anchor, blend (normal, multiply, screen, overlay, plus), stroke {color,width}, shadow {color,x,y,blur}, text, font, weight (100 to 900), align, lineHeight, letterSpacing (% of size), revealStyle, revealUnit, sizing (fill, fit), trimStart, speed, muted, freezeAt (source seconds).
+Other props: name, hidden, locked (the person cannot pick it up on the canvas; lock backdrops and glows), start, end, anchor, blend (normal, multiply, screen, overlay, plus), stroke {color,width}, shadow {color,x,y,blur}, text, font (any Google Font by its exact name; see find_fonts), weight (100 to 900), align, lineHeight, letterSpacing (% of size), revealStyle, revealUnit, sizing (fill, fit), trimStart, speed, muted, freezeAt (source seconds).
 fill and background are a hex colour or {colors:[...], stops?, angle (0 right, 90 down), kind:"linear"|"radial"}.`,
     { edits: z.array(z.record(z.string(), z.any())) }, async a => {
       const r = applyEdits(doc(), a.edits)

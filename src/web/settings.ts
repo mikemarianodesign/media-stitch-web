@@ -1,12 +1,12 @@
 // The Settings panel. Everything takes effect at once.
 
 import { PRESETS } from '../core/model.ts'
+import type { Font } from './fonts.ts'
 import { iconButton } from './icons.ts'
 import { post } from './state.ts'
 import { $, ago, attempt, bin, button, el, finder, toast } from './ui.ts'
 
 interface Settings { folder: string; fixed: boolean; agents: boolean; preset: string; duration: number; agentAt: number }
-export interface Font { family: string; weight: number; url: string; file?: string }
 
 const panel = $<HTMLDialogElement>('settings'), inside = $('settingsbody')
 let loadFonts: () => Promise<Font[]>
@@ -93,5 +93,5 @@ function fontList(fonts: Font[]) {
     name.style.fontFamily = `"${f.family}"`
     return el('div', {}, name, iconButton('delete', `Move to ${bin}`, () => attempt(async () => { await post('/api/manage', { do: 'trashFont', font: f.file }); await loadFonts(); await draw(); toast(`Moved ${f.family} to the ${bin}`) })))
   }))
-  return part('fonts', 'Fonts', 'Inter and Space Grotesk are built in. Add .ttf or .otf files here, or drop them on the window.', ...(fonts.length ? [list] : []), button('Add fonts…', 'upload_file', () => $('pickfont').click()))
+  return part('fonts', 'Fonts', 'All of Google Fonts is in the font menu. For any other font, add .ttf or .otf files here, or drop them on the window.', ...(fonts.length ? [list] : []), button('Add fonts…', 'upload_file', () => $('pickfont').click()))
 }

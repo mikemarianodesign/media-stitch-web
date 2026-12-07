@@ -13,6 +13,7 @@
     "serve": "node src/server/main.ts",
     "build": "vite build",
     "check": "tsc --noEmit",
+    "fonts": "node scripts/google-fonts.ts",
     "test": "node --test 'test/*.test.ts'"
   },
   "dependencies": {

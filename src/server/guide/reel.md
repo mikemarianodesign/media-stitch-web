@@ -7,7 +7,7 @@ Work in this order. The person signs off the shot list unless they said to just 
 The video is made OF the product: its own logo, colours, fonts, pictures and recorded screens. Generic type on a flat colour reads as a template, and as somebody else's product.
 
 - Look in the project first: its art, icons, fonts, store listing, brand colours, release notes. Never invent a screen. If there is no footage, ask for a recording or say how to make one.
-- Put its .ttf or .otf files in the fonts folder inside the workspace list_files reports, and ask the person to reload the page. Two typefaces at most: one for headlines, one for the rest.
+- Its own font first. If that is on Google Fonts, just use the name (find_fonts). If not, put the .ttf or .otf files in the fonts folder inside the workspace list_files reports, and ask the person to reload the page. Two typefaces at most: one for headlines, one for the rest.
 - Watch the footage before planning. Place a clip and get_screenshot a dozen moments of it, or run critique on it: that makes a contact sheet. Write down when each thing happens, to the tenth of a second.
 
 ## 2. One idea

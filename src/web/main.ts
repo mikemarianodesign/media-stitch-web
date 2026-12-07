@@ -5,7 +5,8 @@ import { PRESETS, isVisible, layerEnd, sourceTime, type Board, type Doc } from '
 import { Renderer } from '../render/skia.ts'
 import { crop, finishTyping, overlay, point, startEditing, type } from './edit.ts'
 import { icon, setIcon } from './icons.ts'
-import { actions, inspector, setFonts } from './inspector.ts'
+import { actions, inspector } from './inspector.ts'
+import { haveAll, loadFonts } from './fonts.ts'
 import { layers, startLayers, toggleLayers } from './layers.ts'
 import { Media, clips } from './media.ts'
 import { critique } from './critique.ts'
@@ -14,27 +15,14 @@ import { fitBoard, place, startView, view, spaceDown, startSpace, zoomKey } from
 import { startPanes } from './panes.ts'
 import { app, arrived, board, change, changed, commit, doc, now, onChange, post, select, selected } from './state.ts'
 import { startTimeline, timeline } from './timeline.ts'
-import { addFonts, isFont, showSettings, startSettings, type Font } from './settings.ts'
+import { addFonts, isFont, showSettings, startSettings } from './settings.ts'
 import { filesChanged, showFiles, startFiles } from './files.ts'
 import { $, toast, topmost } from './ui.ts'
 
 const ck: CanvasKit = await CanvasKitInit({ locateFile: () => wasm })
 const renderer = new Renderer(ck)
 const media = new Media(renderer)
-const held = new Set<string>()
-async function loadFonts(): Promise<Font[]> {
-  const list: Font[] = await (await fetch('/api/fonts')).json()
-  await Promise.all(list.filter(f => !held.has(f.family + f.weight)).map(async f => {
-    held.add(f.family + f.weight)
-    const data = await (await fetch(f.url)).arrayBuffer()
-    // Twice: for the canvas, and for the box you type into.
-    document.fonts.add(await new FontFace(f.family, data.slice(0), { weight: String(f.weight) }).load())
-    renderer.addFont(f.family, data)
-  }))
-  setFonts([...new Set(list.map(f => f.family))].sort())
-  return list
-}
-await loadFonts()
+await loadFonts(renderer)
 
 let frames = new Map<string, HTMLCanvasElement | OffscreenCanvas>()
 
@@ -361,13 +349,14 @@ function thumbnail(name: string): Promise<string> {
     const d: Doc = await (await fetch(`/api/doc?${new URLSearchParams({ name })}`)).json()
     const own = new Media(renderer), b = d.boards[0]!
     own.open(name)
+    await haveAll([b])
     try { return (await screenshot(renderer, own, b, [b.duration * 0.3], Math.round(360 * Math.min(1, b.width / b.height)))).images[0]! } finally { own.open('') }
   })
   queue = p.catch(() => {})
   return p
 }
 startFiles(thumbnail, showSettings)
-startSettings(loadFonts)
+startSettings(() => loadFonts())
 async function job(m: any) {
   try {
     if (m.kind === 'critique') {
@@ -375,6 +364,7 @@ async function job(m: any) {
       return toast('Watched the video')
     }
     const b = (m.doc as Doc).boards.find(b => b.id === m.board)!
+    await haveAll([b])
     if (m.kind === 'screenshot') {
       await post(`/api/result/${m.id}`, await screenshot(renderer, media, b, m.times, m.width))
     } else {
@@ -408,6 +398,7 @@ events.onmessage = e => {
     app.time = Math.min(app.time, board()?.duration ?? 0)
     settle()
     filesChanged(opened)
+    if (m.doc) haveAll(m.doc.boards).then(got => { if (got) changed() })
     if (m.note) toast(m.note)
   } else if (m.type === 'job') {
     queue = queue.then(() => job(m))

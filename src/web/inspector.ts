@@ -3,13 +3,14 @@
 import { animated, quantize } from '../core/keyframes.ts'
 import { BLENDS, PRESETS, layerEnd, type Fill, type Gradient, type Layer, type Prop } from '../core/model.ts'
 import { bounds } from '../core/geometry.ts'
+import { nearest } from '../core/google.ts'
+import { chooseFont, have, weightsOf } from './fonts.ts'
 import { icon, iconButton } from './icons.ts'
 import { app, board, change, commit, doc, now, preview, rewind, selected } from './state.ts'
 import { TYPE_ICON } from './timeline.ts'
+import { toast } from './ui.ts'
 
 const panel = document.getElementById('inspector')!
-export let fonts: string[] = []
-export const setFonts = (f: string[]) => { fonts = f }
 
 const EASE = ['ease', 'linear', 'snap', 'overshoot', 'bounce', 'elastic', 'hold']
 const round = (v: number) => Math.round(v * 100) / 100
@@ -25,7 +26,7 @@ export function inspector() {
   const l = ls[0]
   const kind = (f: Fill) => typeof f === 'string' ? 'solid' : `${f.kind}${f.colors.length}`
   const key = app.key && l?.keys.find(k => Math.abs(k.time - app.key!.time) < 0.01)
-  const next = JSON.stringify([b.id, ls.map(l => l.id), l && [l.type, kind(now(l).fill), !!l.stroke, !!l.shadow, l.revealStyle, l.freezeAt !== null, animated(l)], l ? 0 : kind(b.background), key && [app.key, Object.keys(key.values)], doc()?.boards.length, fonts.length])
+  const next = JSON.stringify([b.id, ls.map(l => l.id), l && [l.type, kind(now(l).fill), !!l.stroke, !!l.shadow, l.revealStyle, l.freezeAt !== null, animated(l)], l ? 0 : kind(b.background), key && [app.key, Object.keys(key.values)], doc()?.boards.length])
   if (next === shape) { for (const r of refreshers) r(); return }
   shape = next
   refreshers = []
@@ -111,13 +112,23 @@ function number(read: () => number, write: (v: number) => void, o: { min?: numbe
   refreshers.push(() => { if (document.activeElement !== i) i.value = String(round(read())) })
   return i
 }
-function choice(options: string[], read: () => string, write: (v: string) => void, name: (s: string) => string = cap) {
+function fontButton(read: () => string, pick: (family: string) => void) {
+  const b = document.createElement('button'), name = document.createElement('span')
+  b.className = 'choosefont'
+  b.type = 'button'
+  b.ariaHasPopup = 'listbox'
+  b.append(name, icon('keyboard_arrow_down'))
+  b.onclick = () => chooseFont(b, read(), pick)
+  refreshers.push(() => { name.textContent = read(); name.style.fontFamily = `"${read()}", Inter` })
+  return b
+}
+function choice(options: string[] | (() => string[]), read: () => string, write: (v: string) => void, name: (s: string) => string = cap) {
   const s = document.createElement('select')
   s.onchange = () => { write(s.value); s.blur() }
   refreshers.push(() => {
-    const v = read()
-    const all = options.includes(v) ? options : [...options, v]
-    if (s.options.length !== all.length) s.replaceChildren(...all.map(o => new Option(name(o), o)))
+    const v = read(), list = typeof options === 'function' ? options() : options
+    const all = list.includes(v) ? list : [...list, v]
+    if ([...s.options].map(o => o.value).join() !== all.join()) s.replaceChildren(...all.map(o => new Option(name(o), o)))
     s.value = v
   })
   return s
@@ -259,8 +270,8 @@ function layerPanel(chosen: Layer[]): HTMLElement[] {
       pair(num('rotate_right', 'Rotation', 'rotation'), pct('zoom_out_map', 'Scale', 'scale', 2000))]))
   }
   if (text) out.push(section('Text', [
-    box('text_fields', 'Font', choice(fonts, () => first().font, v => set({ font: v }), s => s)),
-    pair(box('format_size', 'Size', number(() => cur().fontSize, v => set({ fontSize: v }), { min: 4, max: 800 }), diamond('fontSize')), box('B', 'Weight', choice(['400', '500', '700', '800', '900'], () => String(first().weight), v => set({ weight: Number(v) })))),
+    box('text_fields', 'Font', fontButton(() => first().font, async family => { try { await have(family) } catch (e) { return toast((e as Error).message) } set({ font: family, weight: nearest(weightsOf(family), first().weight) }) })),
+    pair(box('format_size', 'Size', number(() => cur().fontSize, v => set({ fontSize: v }), { min: 4, max: 800 }), diamond('fontSize')), box('B', 'Weight', choice(() => weightsOf(first().font).map(String), () => String(first().weight), v => set({ weight: Number(v) })))),
     pair(box('format_line_spacing', 'Line height', number(() => first().lineHeight, v => set({ lineHeight: v }), { min: 0.5, max: 3, step: 0.05 })), box('format_letter_spacing', 'Letter spacing (% of size)', number(() => first().letterSpacing, v => set({ letterSpacing: v }), { min: -20, max: 100 }))),
     segments([['left', 'format_align_left', 'Align text left'], ['center', 'format_align_center', 'Center text'], ['right', 'format_align_right', 'Align text right']], () => first().align, v => set({ align: v })),
     colour(() => cur().textColor, v => edits({ textColor: v }), diamond('textColor')),

@@ -8,6 +8,7 @@ import { basename, extname, join, resolve, sep } from 'node:path'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { applyEdits, board } from '../core/edits.ts'
 import { openAddress, pickFolder, reveal } from './desktop.ts'
+import { fetchFont, fetched } from './google.ts'
 import { refusal } from './guard.ts'
 import { Page } from './page.ts'
 import { Settings, typedFolder } from './settings.ts'
@@ -29,8 +30,9 @@ if (last) await store.open(last.name).catch(e => console.error(`Could not open $
 // MARK: fonts. Bundled ones, plus any .ttf or .otf in <workspace>/fonts, named by file: "My Font.ttf".
 
 const WEIGHTS = ['400Regular', '500Medium', '700Bold', '800ExtraBold', '900Black']
-async function fonts() {
-  const out: { family: string; weight: number; path: string; file?: string }[] = []
+interface FontFile { family: string; weight: number; path: string; file?: string }
+async function fonts(): Promise<FontFile[]> {
+  const out: FontFile[] = []
   for (const [family, pkg, prefix] of [['Inter', 'inter', 'Inter'], ['Space Grotesk', 'space-grotesk', 'SpaceGrotesk']] as const)
     for (const w of WEIGHTS) {
       const path = join(here, 'node_modules/@expo-google-fonts', pkg, w, `${prefix}_${w}.ttf`)
@@ -38,7 +40,7 @@ async function fonts() {
     }
   for (const f of await readdir(join(store.root, 'fonts')).catch(() => []))
     if (/\.(ttf|otf)$/i.test(f)) out.push({ family: basename(f, extname(f)), weight: 400, path: join(store.root, 'fonts', f), file: f })
-  return out
+  return [...out, ...await fetched(store.root)]
 }
 
 // MARK: http
@@ -124,7 +126,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     return transport.handleRequest(req, res)
   }
   if (path === '/api/events') return page.join(res)
-  if (path === '/api/fonts' && !post) return sendJSON(res, 200, (await fonts()).map((f, i) => ({ family: f.family, weight: f.weight, file: f.file, url: `/fonts/${i}` })))
+  if (path === '/api/fonts' && !post) return sendJSON(res, 200, (await fonts()).map(f => ({ family: f.family, weight: f.weight, file: f.file, url: `/fonts/${encodeURIComponent(f.family)}/${f.weight}` })))
   if ((path === '/api/undo' || path === '/api/redo') && post) {
     const redo = path === '/api/redo'
     if (await (redo ? store.redo() : store.undo())) page.show(redo ? 'Redone' : 'Undone')
@@ -144,6 +146,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   if (path === '/api/manage' && post) return sendJSON(res, 200, await manage(await json(req)) ?? {})
   if (path === '/api/settings') { if (post) await change(await json(req)); return sendJSON(res, 200, shown()) }
   if (path === '/api/pick' && post) return sendJSON(res, 200, { folder: await pickFolder() })
+  if (path === '/api/google' && post) { await fetchFont(store.root, (await json(req)).family); return sendJSON(res, 200, {}) }
   if (path === '/api/fonts' && post) { await store.addFont(basename(q.get('name') ?? ''), await body(req, 2 ** 26)); return sendJSON(res, 200, {}) }
   if ((path === '/api/open' || path === '/api/new') && post) {
     const { name, preset } = await json(req)
@@ -169,7 +172,10 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   if (path.startsWith('/api/result/') && post)
     return sendJSON(res, page.answer(path.slice(12), await body(req), req.headers['content-type'] ?? '') ? 200 : 404, {})
   if (path.startsWith('/api/watch/')) return sendFile(req, res, page.watching.get(path.slice(11)) ?? '')
-  if (path.startsWith('/fonts/')) return sendFile(req, res, (await fonts())[Number(path.slice(7))]?.path ?? '')
+  if (path.startsWith('/fonts/')) {
+    const [, , family, weight] = path.split('/')
+    return sendFile(req, res, (await fonts()).find(f => f.family === family && f.weight === Number(weight))?.path ?? '')
+  }
   if (path.startsWith('/media/')) {
     const [, , project = '', file = ''] = path.split('/')
     const dir = join(store.dir(project), 'media')
