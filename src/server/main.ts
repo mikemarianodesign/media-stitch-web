@@ -10,6 +10,7 @@ import { applyEdits, board } from '../core/edits.ts'
 import { openAddress, pickFolder, reveal } from './desktop.ts'
 import { fetchFont, fetched } from './google.ts'
 import { refusal } from './guard.ts'
+import { mask } from './model.ts'
 import { Page } from './page.ts'
 import { Settings, typedFolder } from './settings.ts'
 import { Store } from './store.ts'
@@ -143,7 +144,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     const { to, board: on, clip } = await json(req)
     if (!store.doc || to !== store.project) return sendJSON(res, 409, { error: 'Another file is open now' })
     const layers: any[] = (clip.kind === 'board' ? clip.board?.layers : clip.layers) ?? []
-    await store.borrow(clip.project, layers.flatMap(l => typeof l?.media === 'string' ? [l.media] : []))
+    await store.borrow(clip.project, layers.flatMap(l => [l?.media, l?.cutout].filter(m => typeof m === 'string')))
     if (to !== store.project) return sendJSON(res, 409, { error: 'Another file is open now' })
     const r = applyEdits(store.doc, [clip.kind === 'board' ? { op: 'pasteBoard', board: on, data: clip.board } : { op: 'paste', board: on, layers }]), [o] = r.outcomes
     if (!o?.ok) return sendJSON(res, 400, { error: o?.message.replace(/^\d+: /, '') })
@@ -182,6 +183,15 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     const m = await json(req)
     const j = await page.wait(page.export(store.doc, store.project!, board(store.doc, m.board), { format: m.format, time: m.time }), 3600)
     return sendJSON(res, 200, { path: j.path, error: j.error })
+  }
+  if (path === '/api/cutout' && post) {
+    const j = await page.wait(page.cutout(String((await json(req)).layer)), 3600)
+    return sendJSON(res, 200, { error: j.error })
+  }
+  if (path === '/api/mask' && post) {
+    const found = await mask(join(settings.home, 'background-remover'), await body(req, 2 ** 23), s => page.say(s, true))
+    res.writeHead(200, { 'content-type': 'application/octet-stream' })
+    return res.end(found)
   }
   if (path.startsWith('/api/result/') && post)
     return sendJSON(res, page.answer(path.slice(12), await body(req), req.headers['content-type'] ?? '') ? 200 : 404, {})

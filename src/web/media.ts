@@ -2,7 +2,7 @@
 
 import type { Image } from 'canvaskit-wasm'
 import { ALL_FORMATS, CanvasSink, Input, UrlSource, type InputVideoTrack } from 'mediabunny'
-import { FPS, ancestors, isVisible, layerEnd, sourceTime, type Board, type Layer } from '../core/model.ts'
+import { FPS, ancestors, shownMedia, isVisible, layerEnd, sourceTime, type Board, type Layer } from '../core/model.ts'
 import type { Assets, Renderer } from '../render/skia.ts'
 
 type Frame = HTMLCanvasElement | OffscreenCanvas
@@ -81,11 +81,11 @@ export class Media {
   }
 
   async loadImages(board: Board) {
-    await Promise.all(board.layers.filter(l => l.type === 'image' && l.media).map(l => this.loadImage(l.media!).catch(() => {})))
+    await Promise.all(board.layers.filter(l => l.type === 'image' && l.media).map(l => this.loadImage(shownMedia(l)!).catch(() => {})))
   }
 
   assets(frames: Map<string, Frame>): Assets {
-    return { image: l => this.loaded.get(l.media ?? ''), frame: l => frames.get(l.id) }
+    return { image: l => this.loaded.get(shownMedia(l) ?? '') ?? this.loaded.get(l.media ?? ''), frame: l => frames.get(l.id) }
   }
 
   /** Exact frames for one moment: for a screenshot, or a paused playhead. */

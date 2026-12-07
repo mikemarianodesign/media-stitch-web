@@ -2,7 +2,7 @@ import CanvasKitInit, { type CanvasKit, type Image, type Surface } from 'canvask
 import wasm from 'canvaskit-wasm/bin/canvaskit.wasm?url'
 import { quantize } from '../core/keyframes.ts'
 import { bounds } from '../core/geometry.ts'
-import { PRESETS, isVisible, layerEnd, moves, tops, sourceTime, type Board, type Doc } from '../core/model.ts'
+import { PRESETS, isVisible, shownMedia, layerEnd, moves, tops, sourceTime, type Board, type Doc } from '../core/model.ts'
 import { Renderer, type Assets } from '../render/skia.ts'
 import { copyBoard, pasteAnimation, startClipboard } from './clipboard.ts'
 import { crop, finishTyping, overlay, point, startEditing, type } from './edit.ts'
@@ -11,6 +11,7 @@ import { actions, inspector } from './inspector.ts'
 import { haveAll, loadFonts } from './fonts.ts'
 import { layers, startLayers, toggleLayers } from './layers.ts'
 import { Media, clips } from './media.ts'
+import { cutOut } from './cutout.ts'
 import { critique } from './critique.ts'
 import { exportVideo, picture, screenshot } from './output.ts'
 import { boardAt, carryOver, centerBoard, fitBoard, place, row, startView, view, spaceDown, startSpace, zoomKey } from './view.ts'
@@ -106,7 +107,7 @@ async function settleOthers(stop: () => boolean) {
   for (const { b } of row()) {
     if (stop()) return
     if (b.id === board()?.id) continue
-    const t = playhead(b), key = JSON.stringify([t, b.duration, clips(b).map(l => [l.id, l.media, l.start, l.end, l.trimStart, l.speed, l.freezeAt]), b.layers.filter(l => l.type === 'image').map(l => l.media)])
+    const t = playhead(b), key = JSON.stringify([t, b.duration, clips(b).map(l => [l.id, l.media, l.start, l.end, l.trimStart, l.speed, l.freezeAt]), b.layers.filter(l => l.type === 'image').map(shownMedia)])
     if (held.get(b.id)?.key === key) continue
     await media.loadImages(b)
     const f = await media.framesAt(b, t, 1280)
@@ -381,6 +382,18 @@ actions.ungroup = async () => {
 $('split').onclick = () => cut('split')
 $('freeze').onclick = () => cut('freeze')
 actions.crop = crop
+let cutting = false
+actions.cutout = async l => {
+  if (l.cutout) return void commit([{ op: 'set', layer: l.id, props: { cutoutOn: !l.cutoutOn } }])
+  if (cutting) return toast('Still removing a background')
+  cutting = true
+  changed()
+  toast('Removing the background…', true)
+  try { const { error } = await post('/api/cutout', { layer: l.id }); if (error) toast(error) } catch (e) { toast((e as Error).message) }
+  cutting = false
+  changed()
+}
+actions.cutting = () => cutting
 /** A plain background is whatever colour is round the edge of the picture. */
 actions.backdropOf = async l => {
   const from = l.type === 'video' ? frames.get(l.id) : await media.picture(l).catch(() => undefined)
@@ -510,6 +523,11 @@ async function job(m: any) {
       await post(`/api/result/${m.id}`, await critique(m.url, m.hits, f => toast(`Watching the video: ${Math.round(f * 100)}%`, true)))
       return toast('Watched the video')
     }
+    if (m.kind === 'cutout') {
+      const body = await cutOut(m.url)
+      await fetch(`/api/result/${m.id}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body })
+      return
+    }
     const b = (m.doc as Doc).boards.find(b => b.id === m.board)!
     await haveAll([b])
     if (m.kind === 'screenshot') {
@@ -549,7 +567,11 @@ events.onmessage = e => {
     filesChanged(opened)
     if (m.doc) haveAll(m.doc.boards).then(got => { if (got) { remeasure(); changed() } })
     if (m.note) toast(m.note)
+  } else if (m.type === 'say') {
+    toast(m.text, m.stay)
   } else if (m.type === 'job') {
-    queue = queue.then(() => job(m))
+    // This one draws nothing, and may have a download to wait for.
+    if (m.kind === 'cutout') job(m)
+    else queue = queue.then(() => job(m))
   }
 }

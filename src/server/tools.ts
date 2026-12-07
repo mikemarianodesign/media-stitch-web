@@ -138,14 +138,16 @@ fill and background are a hex colour or {colors:[...], stops?, angle (0 right, 9
     if (!l) throw new Error(a.media ? `No media called ${a.media}` : 'Give a path or media')
     return join(store.dir(store.project!), 'media', l.media!)
   }
-  const report = (j: { id: string; path?: string; error?: string }) =>
-    text(j.path ? `Exported to ${j.path}` : j.error ? `Export failed: ${j.error}` : `Still exporting. Call job_status {"job":"${j.id}"}`)
+  const report = (j: { id: string; path?: string; said?: string; error?: string }) =>
+    text(j.path ? `Exported to ${j.path}` : j.said ?? (j.error ? `Failed: ${j.error}` : `Still working. Call job_status {"job":"${j.id}"}`))
 
   tool('export', 'Export a board as an MP4, or one moment of it as a PNG or JPEG. A long one replies with a job id. Give a name to keep the last export, such as "Launch v2".',
     { board: boardRef, name: z.string().optional(), format: z.enum(FORMATS).optional().describe('Default mp4.'), time: z.number().min(0).optional().describe('For a picture: seconds. Default: the board\'s last moment.'), scale: z.number().min(0.25).max(3).optional().describe('For a picture: 2 is twice the pixels. Default 1.') }, async a =>
       [report(await page.wait(page.export(doc(), store.project!, board(doc(), a.board), a), 45))])
 
-  tool('job_status', 'Wait for an export.', { job: z.string() }, async a => [report(await page.wait(a.job, 45))])
+  tool('remove_background', 'Cut what a photo is of out of it, with no green screen needed. Pictures only. The first ever takes a few minutes, to download what does it, and may reply with a job id. set cutoutOn: false puts the background back.', { layer: z.string() }, async a => { doc(); return [report(await page.wait(page.cutout(a.layer), 45))] })
+
+  tool('job_status', 'Wait for an export, or for a background to be removed.', { job: z.string() }, async a => [report(await page.wait(a.job, 45))])
 
   tool('critique', 'Watch a finished video and get contact, phone-size and cut sheets, with what can be measured: empty frames, still stretches, the end hold, loudness. Any video on this computer, so also a way to look through footage. Then score it as guide topic critique says.',
     { path: z.string().optional().describe('Absolute path. Default: the open file\'s newest export.'), hits: z.array(z.number()).max(40).optional().describe('Seconds that should have a sound.') }, async a => {

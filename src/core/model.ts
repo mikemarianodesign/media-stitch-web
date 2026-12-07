@@ -90,6 +90,9 @@ export interface Layer extends Animatable {
   // media
   media: string | null
   sizing: 'fill' | 'fit'
+  /** The same picture with its background gone, kept beside the one it was made from. */
+  cutout: string | null
+  cutoutOn: boolean
   greenScreen: GreenScreen | null
   tint: Tint | null
   mediaDuration: number
@@ -146,7 +149,7 @@ export function newLayer(type: LayerType, board: Board): Layer {
     align: 'center', lineHeight: 1.1, letterSpacing: 0,
     reveal: 1, revealStyle: null, revealUnit: 'word',
     media: null, sizing: 'fill', mediaDuration: 0, mediaSize: [0, 0], freezeAt: null, crop: [0, 0, 1, 1], trimStart: 0, speed: 1, muted: false, volume: 1,
-    greenScreen: null, tint: null, ...FILTERS.none!, tintAmount: 1,
+    cutout: null, cutoutOn: false, greenScreen: null, tint: null, ...FILTERS.none!, tintAmount: 1,
     start: 0, end: null, keys: [],
   }
 }
@@ -206,6 +209,8 @@ export function tidy(b: Board) {
   b.layers = (kids.get(null) ?? []).flatMap(walk)
 }
 
+/** The file a layer shows. */
+export const shownMedia = (l: Layer) => l.cutoutOn && l.cutout ? l.cutout : l.media
 /** When a layer leaves the screen. A clip with no out-point lasts as long as its footage. */
 export function layerEnd(l: Layer, board: Board): number {
   if (l.end !== null) return Math.min(l.end, board.duration)

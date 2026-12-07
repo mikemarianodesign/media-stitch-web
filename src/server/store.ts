@@ -195,7 +195,7 @@ export class Store {
   /** Media no layer uses. Undo can bring a layer back, so the open file's history counts too. */
   private async unused(name: string): Promise<Entry[]> {
     const docs = this.file?.name === name ? [this.doc!, ...this.history, ...this.future] : [await this.read(name)]
-    const used = new Set(docs.flatMap(d => d.boards).flatMap(b => b.layers).map(l => l.media))
+    const used = new Set(docs.flatMap(d => d.boards).flatMap(b => b.layers).flatMap(l => [l.media, l.cutout]))
     // Something just copied in may not have its layer yet.
     return (await inside(join(this.dir(name), 'media'))).filter(e => !used.has(e.name) && !e.name.startsWith('.') && Date.now() - e.born > 60_000)
   }
@@ -245,6 +245,15 @@ export class Store {
     const size = async (p: string) => (await stat(p).catch(() => null))?.size
     if (path !== dest && await size(dest) !== await size(path)) { await copyFile(path, dest + '.tmp'); await rename(dest + '.tmp', dest) }
     return { kind, file, ...info }
+  }
+
+  /** A picture's cut-out, if there is one. It is named after the picture, so it is only ever made once. */
+  cutoutOf = (media: string) => `cutout-${media.replace(/\.[^.]+$/, '')}.png`
+  async hasCutout(project: string, media: string) { return !!await stat(join(this.dir(project), 'media', this.cutoutOf(media))).catch(() => null) }
+  async keepCutout(project: string, media: string, data: Buffer) {
+    const dest = join(this.dir(project), 'media', this.cutoutOf(media))
+    await writeFile(dest + '.tmp', data)
+    await rename(dest + '.tmp', dest)
   }
 
   /** Bring what pasted layers show over from the file they were copied in. */

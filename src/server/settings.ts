@@ -12,6 +12,8 @@ export class Settings {
   private path: string
   constructor(path = process.env.MEDIA_STITCH_SETTINGS ?? join(homedir(), '.config', 'media-stitch-web', 'settings.json')) { this.path = path }
 
+  get home() { return dirname(this.path) }
+
   async load() {
     const raw = await readFile(this.path, 'utf8').then(JSON.parse).catch(() => ({}))
     this.now = { ...this.now, ...clean(raw) }

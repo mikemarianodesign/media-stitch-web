@@ -6,7 +6,7 @@ import type { Store } from './store.ts'
 
 export const FORMATS = ['mp4', 'png', 'jpg'] as const
 export interface Output { name?: string; format?: (typeof FORMATS)[number]; time?: number; scale?: number }
-interface Job { id: string; path?: string; error?: string; done: Promise<unknown> }
+interface Job { id: string; path?: string; said?: string; error?: string; done: Promise<unknown> }
 
 export class Page {
   private tabs: ServerResponse[] = []
@@ -35,6 +35,9 @@ export class Page {
   private state(note?: string, tag?: string) { return { type: 'doc', project: this.store.project ?? '', doc: this.store.doc, rev: this.store.rev, note, tag } }
   /** `tag` names the hand edit this carries, so the page that made it can stop drawing its own copy. */
   show(note?: string, tag?: string) { for (const t of this.tabs) this.send(t, this.state(note, tag)) }
+
+  /** A word to whoever is watching. */
+  say(text: string, stay = false) { for (const t of this.tabs) this.send(t, { type: 'say', text, stay }) }
 
   /** Ask the newest tab. */
   private ask(m: object, seconds: number): Promise<any> {
@@ -83,6 +86,27 @@ export class Page {
       .catch(e => { job.error = e.message })
       .finally(() => { this.exporting.splice(this.exporting.indexOf(project), 1) })
     this.exporting.push(project)
+    this.jobs.set(job.id, job)
+    return job.id
+  }
+
+  /** Take the background out of a picture, or bring back a cut-out already made. */
+  cutout(id: string): string {
+    const { store } = this, project = store.project, l = store.doc?.boards.flatMap(b => b.layers).find(l => l.id === id || l.name === id)
+    if (!l || !project) throw new Error(`No layer ${id}`)
+    if (l.type !== 'image' || !l.media) throw new Error('Only a picture can have its background removed. For a video, use a green screen.')
+    const media = l.media, layer = l.id, job: Job = { id: newID(), done: Promise.resolve() }
+    job.done = (async () => {
+      // The first time, the model has to be downloaded.
+      if (!await store.hasCutout(project, media)) await store.keepCutout(project, media, await this.ask({ kind: 'cutout', url: `/media/${encodeURIComponent(project)}/${encodeURIComponent(media)}` }, 1800))
+      const next = store.project === project ? structuredClone(store.doc) : null, to = next?.boards.flatMap(b => b.layers).find(l => l.id === layer)
+      if (!to || to.media !== media) throw new Error('The picture is no longer there')
+      to.cutout = store.cutoutOf(media)
+      to.cutoutOn = true
+      await store.change(next!)
+      this.show(`Removed the background of ${to.name}`)
+      job.said = `Removed the background of ${to.name}. set cutoutOn: false puts it back.`
+    })().catch(e => { job.error = e.message })
     this.jobs.set(job.id, job)
     return job.id
   }

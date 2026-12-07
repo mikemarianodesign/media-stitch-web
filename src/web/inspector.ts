@@ -310,7 +310,7 @@ function layerPanel(chosen: Layer[]): HTMLElement[] {
     refreshers.push(() => { b.ariaPressed = String(!!app.cropping) })
     out.push(section(l.type === 'video' ? 'Video' : 'Picture', [
       field('Sizing', choice(['fill', 'fit'], () => first().sizing, v => set({ sizing: v }))),
-      ...(media ? sound() : [])], diamond('crop'), iconButton('restart_alt', 'Reset the crop', () => set({ crop: null })), b))
+      l.type === 'image' ? cutoutField() : null, ...(media ? sound() : [])], diamond('crop'), iconButton('restart_alt', 'Reset the crop', () => set({ crop: null })), b))
   }
   if (picture) {
     const looks = choice(Object.keys(FILTERS), () => Object.entries(FILTERS).find(([, f]) => ADJUST.every(p => Math.abs(f[p] - cur()[p]) < 0.005))?.[0] ?? 'custom', v => { if (FILTERS[v]) set(FILTERS[v]) }, s => s === 'none' ? 'No filter' : cap(s))
@@ -333,6 +333,12 @@ function layerPanel(chosen: Layer[]): HTMLElement[] {
     out.push(section('Tint', l.tint ? [colour(() => first().tint?.color ?? '#000000', v => edits({ tint: { color: v } })),
       pair(box('contrast', 'How the color goes on', choice([...TINTS], () => first().tint?.mode ?? 'color', v => set({ tint: { mode: v } }))), pct('format_color_fill', 'Amount', 'tintAmount'))] : [],
     l.tint ? minus('Remove the tint', () => set({ tint: null })) : plus('Recolor it', () => set({ tint: {} }))))
+  }
+  /** Put back and taken out again at once, since the cut-out is kept. */
+  function cutoutField() {
+    const i = check(() => first().cutoutOn && !!first().cutout || actions.cutting(), () => actions.cutout(first()))
+    refreshers.push(() => { i.disabled = actions.cutting() })
+    return field('Remove background', i)
   }
   function sound(): HTMLElement[] {
     const mute = iconButton('volume_off', 'Mute', () => set({ muted: !first().muted }))
@@ -365,7 +371,7 @@ async function dropper(): Promise<string | null> {
   if (!Dropper) { toast('This browser cannot pick colors off the screen. Use Chrome or Edge.'); return null }
   return new Dropper().open().then((r: any) => r.sRGBHex, () => null)
 }
-export const actions = { backdropOf: async (_: Layer): Promise<string | null> => null, duplicate() {}, remove() {}, crop() {}, group() {}, ungroup() {} }
+export const actions = { cutout: (_: Layer) => {}, cutting: () => false, backdropOf: async (_: Layer): Promise<string | null> => null, duplicate() {}, remove() {}, crop() {}, group() {}, ungroup() {} }
 
 const parentOf = (l: Layer) => l.parent ? board()?.layers.find(f => f.id === l.parent) : undefined
 /** A layout begins as close as it can come to how things already are. */

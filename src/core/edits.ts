@@ -301,13 +301,14 @@ const list = (v: any): any[] => Array.isArray(v) && v.length <= 1000 ? v : refus
 /** A layer off the clipboard, which anything may have written: every value is checked as an edit's would be. */
 function revive(raw: any, b: Board): Layer {
   const type = oneOf(raw?.type, ['text', 'rectangle', 'ellipse', 'image', 'video', 'audio', 'frame'] as const, 'type')
-  const l = newLayer(type, b), { id, type: _, parent, keys, media, mediaDuration, mediaSize, ...props } = raw
+  const l = newLayer(type, b), { id, type: _, parent, keys, media, mediaDuration, mediaSize, cutout, ...props } = raw
   if (type === 'image' || type === 'video' || type === 'audio') {
     if (typeof media !== 'string' || !isMediaName(media)) refuse('media: a file name')
     l.media = media
     l.mediaDuration = num(mediaDuration, 'mediaDuration')
     l.mediaSize = nums(mediaSize, 2, 'mediaSize') as [number, number]
   }
+  if (type === 'image' && typeof cutout === 'string') l.cutout = isMediaName(cutout) ? cutout : refuse('cutout: a file name')
   setProps(l, props, 0)
   for (const k of list(keys ?? [])) setKey(l, time(k?.time, 'time'), keyValues(l, k.values ?? {}, 0), { in: oneOf(k.in, EASINGS, 'in'), out: oneOf(k.out, EASINGS, 'out') })
   return l
@@ -517,7 +518,7 @@ export function setProps(l: Layer, props: any, t: number) {
     if (KEYABLE.has(k)) continue
     switch (k) {
       case 'name': case 'text': case 'font': l[k] = str(v, k); break
-      case 'hidden': case 'locked': case 'muted': case 'clip': case 'mask': case 'fillWidth': case 'fillHeight': l[k] = bool(v, k); break
+      case 'hidden': case 'locked': case 'muted': case 'clip': case 'mask': case 'cutoutOn': case 'fillWidth': case 'fillHeight': l[k] = bool(v, k); break
       case 'weight': l.weight = clamp(num(v, k), 100, 900); break
       case 'lineHeight': case 'letterSpacing': l[k] = num(v, k); break
       case 'align': l.align = oneOf(v, ['left', 'center', 'right'], k); break
