@@ -170,7 +170,9 @@ export class Renderer {
         if (l.revealStyle === 'blur' && e < 0.99) a.setImageFilter(s.keep(ck.ImageFilter.MakeBlur((1 - e) * l.fontSize * 0.3, (1 - e) * l.fontSize * 0.3, ck.TileMode.Decal, null)))
         canvas.saveLayer(a)
       }
-      canvas.clipRect(ck.LTRBRect(x + u[0], y + u[1] - pad, x + u[2], y + u[3] + pad), ck.ClipOp.Intersect, true)
+      // Line boxes meet exactly, so room for overhang is only given where no line adjoins.
+      const top = u[1] < 1 ? pad : 0, bottom = u[3] > p.getHeight() - 1 ? pad : 0
+      canvas.clipRect(ck.LTRBRect(x + u[0], y + u[1] - top, x + u[2], y + u[3] + bottom), ck.ClipOp.Intersect, true)
       canvas.drawParagraph(p, x, y)
       if (l.revealStyle !== 'typewriter') canvas.restore()
       canvas.restore()
@@ -179,8 +181,14 @@ export class Renderer {
 
   private units(p: Paragraph, l: Layer): number[][] {
     const ck = this.ck
-    const rects = (a: number, b: number) => p.getRectsForRange(a, b, ck.RectHeightStyle.Tight, ck.RectWidthStyle.Tight).map(r => [...r.rect])
-    if (l.revealUnit === 'line') return p.getLineMetrics().map(m => [0, m.baseline - m.ascent, l.size[0], m.baseline + m.descent])
+    // Lines as laid out: each box meets the next, where a font's own height would overlap it.
+    let y = 0
+    const lines = p.getLineMetrics().map(m => ({ top: y, bottom: (y += m.height) }))
+    if (l.revealUnit === 'line') return lines.map(n => [0, n.top, l.size[0], n.bottom])
+    const rects = (a: number, b: number) => p.getRectsForRange(a, b, ck.RectHeightStyle.Tight, ck.RectWidthStyle.Tight).map(({ rect: [x0, y0, x1, y1] }) => {
+      const mid = (y0! + y1!) / 2, line = lines.find(n => mid < n.bottom) ?? lines.at(-1)!
+      return [x0!, line.top, x1!, line.bottom]
+    })
     const pattern = l.revealUnit === 'word' ? /\S+/g : /\S/gu
     return [...l.text.matchAll(pattern)].flatMap(m => {
       // Words get a little room at the sides for overhang; letters would show their neighbours.
