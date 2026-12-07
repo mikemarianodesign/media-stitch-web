@@ -18,7 +18,7 @@ export function made(board: Board): Made {
     for (const [t, look] of [[start, start], [end, end - 1 / RATE]] as const) {
       if (t < 0.05 || t > board.duration - 0.05) continue
       changes.add(Math.round(t * RATE))
-      if (covers(board, l, look) >= 0.4) cuts.add(Math.round(t * RATE))
+      if (covers(board, l, look) >= 0.55) cuts.add(Math.round(t * RATE))
     }
   }
   const times = (s: Set<number>) => [...s].sort((a, b) => a - b).map(i => i / RATE)
@@ -33,7 +33,7 @@ function covers(board: Board, l: Layer, t: number): number {
   if ([now, ...around].reduce((o, x) => o * x.opacity, 1) < 0.5) return 0
   let [x0, y0, x1, y1] = [0, 0, board.width, board.height]
   for (const x of [now, ...around.filter(f => f.clip)]) {
-    const r = bounds([toWorld(x, x.parent, get)])
+    const r = bounds([{ ...toWorld(x, x.parent, get), rotation: 0 }])
     x0 = Math.max(x0, r.x0); y0 = Math.max(y0, r.y0); x1 = Math.min(x1, r.x1); y1 = Math.min(y1, r.y1)
   }
   return Math.max(x1 - x0, 0) * Math.max(y1 - y0, 0) / (board.width * board.height)
