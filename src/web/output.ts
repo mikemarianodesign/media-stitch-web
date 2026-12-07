@@ -3,8 +3,8 @@
 import type { Surface } from 'canvaskit-wasm'
 import { AudioBufferSource, BufferTarget, CanvasSource, Mp4OutputFormat, Output, Quality, getFirstEncodableAudioCodec, getFirstEncodableVideoCodec } from 'mediabunny'
 import { master } from '../core/critique.ts'
-import { FPS, isVisible, type Board } from '../core/model.ts'
-import { scene } from '../core/frames.ts'
+import { FPS, ancestors, isVisible, type Board } from '../core/model.ts'
+import { scene, toWorld } from '../core/frames.ts'
 import type { Renderer } from '../render/skia.ts'
 import type { Media } from './media.ts'
 
@@ -67,12 +67,25 @@ export async function picture(r: Renderer, media: Media, board: Board, t: number
 /** What a picture may not make obvious: words bigger than their box, and fonts that are not here. */
 function warnings(r: Renderer, board: Board, times: number[]): string[] {
   const out = new Set<string>()
+  // Words that swell as they land are at their widest on the first frame anyone sees of them.
+  const lands = board.layers.filter(l => l.type === 'text').map(l => Math.max(l.start, ...ancestors(board, l).map(f => f.start)))
+  for (const t of new Set([...times, ...lands])) {
+    const all = scene(board, t, r.textSize)
+    for (const raw of board.layers) {
+      if (raw.type !== 'text' || raw.hidden || !isVisible(raw, board, t)) continue
+      const l = all.get(raw.id)!, w = toWorld(l, raw.parent, id => all.get(id)), half = r.measure(l).width * w.scale / 2
+      if ([raw, ...ancestors(board, raw)].some(x => all.get(x.id)!.opacity < 0.3) || half < 1) continue
+      const shift = l.align === 'center' ? 0 : (l.align === 'left' ? -1 : 1) * (l.size[0] * w.scale / 2 - half), left = w.center[0] + shift - half, right = w.center[0] + shift + half
+      // Sliding past one edge is meant; both at once is too big, and so is a little over the side.
+      const out1 = -left, out2 = right - board.width
+      if ((out1 > 0 && out2 > 0) || (Math.max(out1, out2) > 0 && Math.max(out1, out2) < board.width * 0.08)) out.add(`"${l.name}" (${l.id}) runs off the side of the board at ${Number(t.toFixed(2))}s`)
+    }
+  }
   for (const t of times) { const all = scene(board, t, r.textSize); for (const raw of board.layers) {
     if (raw.type !== 'text' || !isVisible(raw, board, t)) continue
     const l = all.get(raw.id)!, m = r.measure(l)
     if (l.opacity < 0.05) continue
     if (m.height > l.size[1] * 1.1 + 1) out.add(`"${l.name}" (${l.id}) is ${Math.round(m.height)} tall in a ${Math.round(l.size[1])} box`)
-    if (m.width * l.scale > board.width) out.add(`"${l.name}" (${l.id}) is wider than the board`)
     if (!r.families.has(l.font)) out.add(`font "${l.font}" is not available; "${l.name}" is drawn in Inter`)
   } }
   return [...out]

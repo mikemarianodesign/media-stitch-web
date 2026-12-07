@@ -4,17 +4,19 @@ import { tmpdir } from 'node:os'
 import { extname, isAbsolute, join } from 'node:path'
 import { z } from 'zod'
 import { CATEGORIES, GOOGLE, findFonts } from '../core/google.ts'
-import { applyEdits, board, describe, type Imported } from '../core/edits.ts'
+import { applyEdits, board, describe, layer, seconds, type Imported } from '../core/edits.ts'
 import { EFFECTS, MUSIC, makeSound } from '../core/sounds.ts'
-import type { Doc } from '../core/model.ts'
+import { subtree, type Doc } from '../core/model.ts'
 import { beatTime, heardOf, onBoard } from '../core/beat.ts'
-import { FORMATS, type Page } from './page.ts'
+import { FORMATS, type Heard, type Page } from './page.ts'
 import type { Settings } from './settings.ts'
 import type { Store } from './store.ts'
 import { TOPICS, guide, type Topic } from './guide.ts'
 import { instructions } from './instructions.ts'
 
 const SOUNDS = ['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.flac', '.mp4', '.mov', '.m4v', '.webm']
+/** What to do with a sound: where in it the bang is, and how far it can be turned up. */
+const loudest = (r: Heard) => r.peak < 0.0005 ? 'it is silent' : `loudest at ${Math.round(r.at * 100) / 100} s of the file${r.peak < 0.5 ? `, and quiet: volume ${Math.min(Math.round(8 / r.peak) / 10, 10)} brings it to full` : ''}`
 const text = (v: unknown) => ({ type: 'text' as const, text: typeof v === 'string' ? v : JSON.stringify(v) })
 
 /** A sound made here, brought in like any file. */
@@ -93,7 +95,12 @@ export function tools(store: Store, page: Page, settings: Settings): McpServer {
       return [text([...found.slice(0, n).map(f => `${f.family} (${f.category}; ${f.weights.join(' ')})`), ...(found.length > n ? [`and ${found.length - n} more`] : [])].join('\n') || 'None')]
     })
 
-  tool('get_document', 'The open file: boards, layers and keyframes, in the same words the edits take. Values at their default are left out.', {}, async () => [text(describe(doc()))])
+  tool('get_document', 'The open file: boards, layers and keyframes, in the same words the edits take. Values at their default are left out.', { layer: z.string().optional().describe('Only this one and what is in it.') }, async a => {
+    const d = doc()
+    if (a.layer === undefined) return [text(describe(d))]
+    const { b, l } = layer(d, { layer: a.layer }), ids = new Set(subtree(b, l).map(x => x.id))
+    return [text(describe(d).boards.find(x => x.id === b.id)!.layers.filter(x => ids.has(x.id)))]
+  })
 
   tool('apply_edits', `Edit the open file. One call is one undo step; a bad edit is refused with a reason and the rest go on.
 Each edit is one of:
@@ -105,20 +112,20 @@ Each edit is one of:
 {op:"keyframe", layer, time, props, easing?, out? (how it leaves, if not as it arrives)}
 {op:"clearKeyframes", layer, props?:[names]}  {op:"moveKey", layer, time, to}  {op:"deleteKey", layer, time}
 {op:"split", layer, time} cuts in two  {op:"freeze", layer, time, duration} holds a frame of a video, then carries on
-{op:"shift", layer, by} moves a layer and its keys in time  {op:"duplicate", layer, to?: board} copies it, to another board if you say  {op:"toBoard", layers:[...], to: board, by?:[x, y]} moves layers to another board
+{op:"shift", layer, by} moves a layer and its keys in time  {op:"replace", layer, path or media} swaps its file and keeps the rest  {op:"duplicate", layer, to?: board, props?} copies it and all that is in it, with those props; then change the parts, as "Card 2/Title"  {op:"toBoard", layers:[...], to: board, by?:[x, y]} moves layers to another board
 {op:"delete", layer}  {op:"order", layer, to:"front"|"back"|"forward"|"backward"}
 {op:"frame", layers:[...], props?} groups layers in a new frame  {op:"unframe", layer} ungroups  {op:"place", layers:[...], in: frame or null, or before or after: layer}
 {op:"board", board?, name?, duration?, background?, preset?, beat? {bpm, first: seconds}, index? (its place in the row)}  {op:"addBoard", name, preset}  {op:"duplicateBoard", board, name?}  {op:"deleteBoard", board}
 Once a board has a beat (find_beat gives it one), any time may be in beats: at:"b8" is 8 beats after the first, "b8.5" half way to the next, and duration:"b2" lasts two.
-layer is an id or a unique name, so a layer added earlier in the batch can be named later in it.
+layer is an id, a unique name, or "frame/name" for something in a frame, so a layer added earlier in the batch can be named later in it.
 Animatable props: frame, center, x, y, size, rotation, scale, opacity, blur, cornerRadius, fontSize, reveal, volume, fill, textColor, crop [x, y, width, height] in fractions of the picture, or cropPixels in its own pixels (animate it for a push-in; null resets); the box shows only that part. On pictures and videos: exposure, contrast, saturation, warmth (each -1 to 1), hue (degrees), tintAmount (0 to 1).
 Other props: name, hidden, locked (the person cannot pick it up on the canvas; lock backdrops and glows), start, end, anchor, blend (normal, multiply, screen, overlay, plus), stroke {color,width} (on text, an outline), shadow {color,x,y,blur}, text, font (any Google Font by its exact name; see find_fonts), weight (100 to 900), align, lineHeight, letterSpacing (% of size), revealStyle, revealUnit, sizing (fill, fit), filter (none, vivid, warm, cool, faded, dramatic, noir: sets the five picture dials at once), greenScreen {color, reach, soft, spill} (takes a colour out, green or any other; color is the screen's as filmed, so look first; reach, soft and spill are 0 to 1) or null, tint {color, mode: flat (a one-colour logo recoloured), color (keeps the light and dark), multiply, screen, overlay} or null, trimStart, sync [source seconds, board seconds] (instead of trimStart: that moment of the clip lands on that moment of the board), speed, muted, freezeAt (source seconds), fit for text (box; width: the box is as big as the words; height: as tall as they wrap).
 Frame props: clip (default true), mask (contents show only where the fill is opaque, so a gradient to a transparent colour fades a picture out), layout {flow:"row"|"column", gap, padding:[sides, top and bottom], align and justify: start|center|end (justify also between), hug: both|width|height|none} or null. In a layout a child may set fillWidth, fillHeight.
 fill and background are a hex colour or {colors:[...], stops?, angle (0 right, 90 down), kind:"linear"|"radial"}.`,
-    { edits: z.array(z.record(z.string(), z.any())) }, async a => {
+    { edits: z.array(z.record(z.string(), z.any())), brief: z.boolean().optional().describe('For a big batch: reply only with what was refused, what to note, and what files came in.') }, async a => {
       const before = doc(), project = store.project, files: (Imported | string)[] = [], seen = new Map<string, Imported | string>()
-      for (const [i, e] of a.edits.entries()) if (e.op === 'import') {
-        if (e.sound !== undefined) {
+      for (const [i, e] of a.edits.entries()) if (e.op === 'import' || (e.op === 'replace' && (e.path || e.media))) {
+        if (e.op === 'import' && e.sound !== undefined) {
           try { files[i] = await bringSound(store, e, lengthAt(a.edits.slice(0, i), before, e.board)) } catch (x) { files[i] = (x as Error).message }
           continue
         }
@@ -130,12 +137,22 @@ fill and background are a hex colour or {colors:[...], stops?, angle (0 right, 9
       // Copying files takes a while, and the person may have moved on.
       if (store.project !== project) throw new Error('Another file was opened meanwhile')
       const r = applyEdits(doc(), a.edits, files)
+      // A sound's bang is seldom at its start, and the server cannot hear.
+      const told = new Map<string, string>()
+      if (page.open) for (const [i, o] of r.outcomes.entries()) {
+        const f = files[i]
+        if (!o.ok || !f || typeof f === 'string' || f.kind !== 'audio' || a.edits[i].sound !== undefined || f.duration > 10) continue
+        if (!told.has(f.file)) told.set(f.file, await page.listen(join(store.dir(project!), 'media', f.file)).then(h => `; ${loudest(h)}`, () => ''))
+        o.message += told.get(f.file)
+      }
+      if (store.project !== project) throw new Error('Another file was opened meanwhile')
       const done = r.outcomes.filter(o => o.ok).length
       if (done) { await store.change(r.doc); page.show(`${done} edit${done === 1 ? '' : 's'} made`) }
-      return [text(r.outcomes.map(o => o.message).join('\n'))]
+      const say = a.brief ? r.outcomes.filter((o, i) => !o.ok || /Note:/.test(o.message) || files[i]) : r.outcomes
+      return [text([...say.map(o => o.message), ...(a.brief ? [`${done} of ${a.edits.length} edits made`] : [])].join('\n'))]
     })
 
-  tool('find_beat', 'Find the tempo of music, and how loud each second of it is, to see where it builds and drops. Give a layer, trimmed and placed already, and its board takes on that beat: edits can then say times in beats, and dragging in the timeline snaps to them. Or a path, only to hear about it.',
+  tool('find_beat', 'Listen to a sound: the tempo of music, how hard each beat lands, where its bars start, where it builds and drops, and its loudest moment. Give a layer, trimmed and placed already, and its board takes on that beat: edits can then say times in beats, and dragging in the timeline snaps to them. Or a path, only to hear about it.',
     { layer: z.string().optional().describe('A sound, or a video with sound.'), path: z.string().optional().describe('Absolute path.') }, async a => {
       const d = doc, b = a.layer ? d().boards.find(b => b.layers.some(l => l.id === a.layer || l.name === a.layer)) : undefined
       const l = b?.layers.find(l => l.id === a.layer) ?? b?.layers.find(l => l.name === a.layer)
@@ -143,14 +160,17 @@ fill and background are a hex colour or {colors:[...], stops?, angle (0 right, 9
       const path = l ? join(store.dir(store.project!), 'media', l.media!) : a.path
       if (!isAbsolute(path) || !SOUNDS.includes(extname(path).toLowerCase()) || !await stat(path).catch(() => null)) throw new Error(`No sound at ${path}`)
       const project = store.project, r = await page.listen(path, b && l ? heardOf(l, b) : undefined), s = (v: number) => Math.round(v * 1000) / 1000
-      const loud = `how loud each second${l ? ' of the file' : ''} is, in LUFS: ${r.levels.map(v => v === null || v < -60 ? 'silent' : Math.round(v)).join(' ')}`
-      if (!r.beat) return [text(`No steady beat in it.\n${loud}`)]
-      const heard = `${s(r.beat.bpm)} bpm: a beat is ${s(60 / r.beat.bpm)} s and the first is at ${s(r.beat.first)} s of the file`
-      if (!b || !l || store.project !== project) return [text(`${heard}\n${loud}`)]
-      const on = onBoard(r.beat, l)
+      const from = l ? ` from ${s(l.trimStart)} s` : '', loud = `how loud each second${from} is, in LUFS: ${r.levels.map(v => v === null || v < -60 ? 'silent' : Math.round(v)).join(' ')}\n${loudest(r)}`
+      if (!r.music) return [text(`No steady beat in it.\n${loud}`)]
+      const { beat, beats, bars } = r.music, heard = `${s(beat.bpm)} bpm: a beat is ${s(60 / beat.bpm)} s, and ${bars ? 'a bar seems to start' : 'one falls'} at ${s(beat.first)} s of the file`
+      const on = b && l && store.project === project ? onBoard(beat, l) : null
+      // The board counts from the first beat it hears, which may be a bar or so on from where the counting began.
+      const shown = on && l ? beats.slice(Math.max(0, Math.round((on.first - (l.start + (beat.first - l.trimStart) / l.speed)) * on.bpm / 60))) : beats
+      const hard = `how hard each beat lands, 0 to 9, from ${on ? '"b0"' : 'there'}, in fours: ${Array.from({ length: Math.ceil(Math.min(shown.length, 128) / 4) }, (_, i) => shown.slice(i * 4, i * 4 + 4).join(' ')).join(' | ')}`
+      if (!on || !b) return [text(`${heard}\n${hard}\n${loud}`)]
       await store.change(applyEdits(d(), [{ op: 'board', board: b.id, beat: on }]).doc)
       page.show(`Found the beat: ${s(on.bpm)} bpm`)
-      return [text(`${heard}\n${b.name} now counts in it: "b0" is ${s(on.first)} s, "b4" ${s(beatTime(on, 4))} s, and the last is "b${Math.floor((b.duration - on.first) * on.bpm / 60)}". Which beat starts a bar is for you to hear or guess: usually every fourth from the first.\n${loud}`)]
+      return [text(`${heard}\n${b.name} now counts in it: "b0" is ${s(on.first)} s, "b4" ${s(beatTime(on, 4))} s, and the last is "b${Math.floor((b.duration - on.first) * on.bpm / 60)}". ${bars ? 'Bars seem to start on every fourth from "b0".' : 'Which beats start bars could not be told; look for a pattern in the numbers.'} Put the biggest moments on the hardest beats.\n${hard}\n${loud}`)]
     })
 
   tool('import_media', 'Copy one image, video or audio file into the open file and place it as a layer; for several, apply_edits with op import. Give path, or media to place something the file already holds. props are as in apply_edits; with no frame it is fitted to 70% of the board.',
@@ -160,9 +180,9 @@ fill and background are a hex colour or {colors:[...], stops?, angle (0 right, 9
     })
 
   tool('get_screenshot', 'See the board at one or more moments, exactly as it exports.',
-    { times: z.array(z.number()).min(1).max(40).optional().describe('Seconds. Default [0].'), board: boardRef, width: z.number().min(100).max(1920).optional().describe('Pixels across. Default 480, or 240 each on a sheet.'),
+    { times: z.array(z.union([z.number(), z.string()])).min(1).max(40).optional().describe('Seconds, or beats as "b8". Default [0].'), board: boardRef, width: z.number().min(100).max(1920).optional().describe('Pixels across. Default 480, or 240 each on a sheet.'),
       sheet: z.boolean().optional().describe('All the times on one picture: cheaper, and best for a look at the whole thing.'), colors: z.array(z.tuple([z.number(), z.number()])).max(20).optional().describe('Points [x, y] on the board to read the colour of, such as to match a background to footage.') }, async a => {
-      const times: number[] = a.times ?? [0]
+      const times: number[] = (a.times ?? [0]).map((t: any) => seconds(board(doc(), a.board), t))
       if (times.length > 12 && !a.sheet) throw new Error('Up to 12 at once, or 40 with sheet')
       const r = await page.screenshot(doc(), board(doc(), a.board), times, a.width ?? (a.sheet ? 240 : 480), { sheet: !!a.sheet, colors: a.colors })
       return [
@@ -194,13 +214,13 @@ fill and background are a hex colour or {colors:[...], stops?, angle (0 right, 9
   tool('job_status', 'Wait for an export, or for a background to be removed.', { job: z.string() }, async a => [report(await page.wait(a.job, 45))])
 
   tool('critique', 'Watch a finished video and get contact, phone-size, cut and fast-move sheets, with what can be measured: empty frames, still stretches, the end hold, loudness. Any video on this computer, so also a way to look through footage. Then score it as guide topic critique says. With from and to, or times, it only shows you those moments closely.',
-    { path: z.string().optional().describe('Absolute path. Default: the open file\'s newest export.'), hits: z.array(z.number()).max(40).optional().describe('Seconds that should have a sound.'),
+    { path: z.string().optional().describe('Absolute path. Default: the open file\'s newest export.'), hits: z.array(z.union([z.number(), z.string()])).max(40).optional().describe('Seconds, or beats of the open file as "b8", that should have a sound.'),
       from: z.number().min(0).optional().describe('Look closely from here, in seconds: up to 40 frames, so every frame of 1.3 s or less.'), to: z.number().min(0).optional(), footage: z.boolean().optional().describe('It is raw footage: do not judge it as a finished video.'), times: z.array(z.number().min(0)).max(9).optional().describe('Look at the 16 frames around each of these.'),
       grid: z.boolean().optional().describe('With times: one large picture of each instead, ruled in the video\'s pixels, to measure where things are for cropPixels.'), sheets: z.array(z.enum(['contact', 'phone', 'cuts', 'moves'])).optional().describe('Only these sheets. Default all.') }, async a => {
       const path = a.path ?? await store.lastExport()
       if (!path) throw new Error('Nothing has been exported; use export, or give a path')
       if (!isAbsolute(path) || !['.mp4', '.mov', '.m4v', '.webm'].includes(extname(path).toLowerCase()) || !await stat(path).catch(() => null)) throw new Error(`No video at ${path}`)
-      const r = await page.critique(path, a.hits ?? [], a.from !== undefined || a.to !== undefined || a.times?.length || a.grid ? { from: a.from, to: a.to, times: a.times, grid: a.grid } : null, { footage: a.footage, sheets: a.sheets })
+      const r = await page.critique(path, (a.hits ?? []).map((t: any) => seconds((b => b.boards.find(b => b.beat) ?? b.boards[0]!)(doc()), t)), a.from !== undefined || a.to !== undefined || a.times?.length || a.grid ? { from: a.from, to: a.to, times: a.times, grid: a.grid } : null, { footage: a.footage, sheets: a.sheets })
       return [
         text(`${path}\n${r.findings}`),
         ...r.images.flatMap(i => [text(i.name.toUpperCase()), { type: 'image' as const, data: i.data, mimeType: 'image/jpeg' }]),

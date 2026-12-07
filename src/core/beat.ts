@@ -59,6 +59,24 @@ export function findBeat(x: Float32Array): Beat | null {
   return { bpm: Math.round(found.bpm * 100) / 100, first: Math.round((found.first + 0.5) / PER * 1000) / 1000 }
 }
 
+/** How hard each beat lands, 0 to 9, and which of every four the bars seem to start on, if any stands out. */
+export function accents(x: Float32Array, b: Beat): { beats: number[]; bar: number | null } {
+  const e = rises(x), hits: number[] = [], loud: number[] = []
+  for (let n = 0; ; n++) {
+    const t = beatTime(b, n), at = Math.round(t * PER), from = Math.round(t * RATE), to = from + RATE * 0.15
+    if (to > x.length) break
+    hits.push(Math.max(0, ...e.slice(Math.max(0, at - 4), at + 5)))
+    let s = 0
+    for (let i = from; i < to; i++) s += x[i]! ** 2
+    loud.push(Math.sqrt(s))
+  }
+  const scaled = (v: number[]) => { const top = [...v].sort((a, b) => a - b)[Math.floor((v.length - 1) * 0.95)] || 1; return v.map(n => Math.min(n / top, 1)) }
+  const h = scaled(hits), l = scaled(loud), all = h.map((v, i) => 0.6 * v + 0.4 * l[i]!)
+  const mean = [0, 1, 2, 3].map(k => { const v = all.filter((_, i) => i % 4 === k); return v.reduce((s, n) => s + n, 0) / Math.max(v.length, 1) })
+  const order = [0, 1, 2, 3].sort((p, q) => mean[q]! - mean[p]!)
+  return { beats: all.map(v => Math.round(v * 9)), bar: all.length >= 12 && mean[order[0]!]! > mean[order[1]!]! * 1.12 ? order[0]! : null }
+}
+
 /** How much louder it gets, every 5 ms: the bass, which says which half of a beat is the beat, and the rest. */
 function rises(x: Float32Array): number[] {
   const hops = Math.floor(x.length / HOP), up = [new Float64Array(hops), new Float64Array(hops)], was = [0, 0]

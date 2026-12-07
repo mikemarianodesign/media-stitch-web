@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { findBeat, nearestBeat, onBoard } from '../src/core/beat.ts'
+import { accents, findBeat, nearestBeat, onBoard } from '../src/core/beat.ts'
 import { applyEdits, describe } from '../src/core/edits.ts'
 import { newDoc } from '../src/core/model.ts'
 import { makeSound } from '../src/core/sounds.ts'
@@ -34,4 +34,19 @@ test('edits count in beats', () => {
   near(l.start, 1.1); near(l.end!, 2.1); near(l.keys[0]!.time, 1.1); near(l.keys[1]!.time, 1.6)
   assert.deepEqual((describe(d.doc).boards[0] as any).beat, { bpm: 120, first: 0.1 })
   assert.equal(applyEdits(d.doc, [{ op: 'duplicateBoard', board: 0 }]).doc.boards[1]!.beat!.bpm, 120)
+})
+test('bars are told by how hard the beats land', () => {
+  const x = Float32Array.from({ length: 48000 * 16 }, (_, i) => { const t = i / 48000 - 0.1, n = Math.floor(t * 2), s = t * 2 - n; return t < 0 ? 0 : Math.sin(i * 0.4) * Math.exp(-s * 12) * (n % 4 === 2 ? 0.9 : 0.4) })
+  const b = findBeat(x)!, a = accents(x, b), bar = a.bar!
+  assert.ok(Math.abs(b.bpm - 120) < 0.2)
+  assert.ok(off(1.1, b.first + bar * 0.5, 30) < 0.02, JSON.stringify([b, bar]))
+})
+test('a copy can be changed as it is made, and its parts found', () => {
+  const pic = { file: '12345678-dog.png', kind: 'image' as const, width: 10, height: 10, duration: 0 }
+  const r = applyEdits(newDoc('t', '9:16'), [{ op: 'add', type: 'frame', props: { name: 'Card' } }, { op: 'add', type: 'text', in: 'Card', props: { name: 'Title', text: 'Cat' } }, { op: 'import', in: 'Card', path: 'x', props: { name: 'Art' } },
+    { op: 'duplicate', layer: 'Card', props: { name: 'Card 2', x: 10 } }, { op: 'set', layer: 'Card 2/Title', props: { text: 'Dog' } }, { op: 'replace', layer: 'Card 2/Art', path: 'y' }, { op: 'set', layer: 'Title', props: { text: '?' } }],
+    [undefined, undefined, { ...pic, file: '12345678-cat.png' }, undefined, undefined, pic])
+  assert.deepEqual(r.outcomes.map(o => o.ok), [true, true, true, true, true, true, false], r.outcomes.map(o => o.message).join())
+  assert.deepEqual(r.doc.boards[0]!.layers.map(l => l.type === 'text' ? l.text : l.media ?? l.name), ['Card', 'Cat', '12345678-cat.png', 'Card 2', 'Dog', '12345678-dog.png'])
+  assert.match(r.outcomes[6]!.message, /[0-9a-f]{8}( "Title")? in "Card"/)
 })

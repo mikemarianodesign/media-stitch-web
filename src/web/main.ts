@@ -437,7 +437,7 @@ actions.cutout = async l => {
   changed()
 }
 actions.findBeat = async l => {
-  const b = board()!, sound = await media.sound(l.media!), beat = sound && beatIn(sound, heardOf(l, b))
+  const b = board()!, sound = await media.sound(l.media!), beat = sound && beatIn(sound, heardOf(l, b))?.beat
   if (!beat) return toast(sound ? 'No steady beat in it' : 'There is no sound in it')
   const on = onBoard(beat, l)
   await commit([{ op: 'board', board: b.id, beat: on }])

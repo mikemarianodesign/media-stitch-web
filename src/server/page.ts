@@ -8,6 +8,7 @@ import type { Store } from './store.ts'
 
 export const FORMATS = ['mp4', 'png', 'jpg'] as const
 export interface Output { name?: string; format?: (typeof FORMATS)[number]; time?: number; scale?: number; asMixed?: boolean }
+export interface Heard { music: { beat: Beat; beats: number[]; bars: boolean } | null; peak: number; at: number; levels: (number | null)[] }
 interface Job { id: string; path?: string; said?: string; error?: string; done: Promise<unknown> }
 
 export class Page {
@@ -68,7 +69,7 @@ export class Page {
   }
 
   /** The beat of a sound, and how loud each second of it is. */
-  listen(path: string, part?: [number, number]): Promise<{ beat: Beat | null; duration: number; levels: number[] }> {
+  listen(path: string, part?: [number, number]): Promise<Heard> {
     const key = newID()
     this.watching.set(key, path)
     return this.ask({ kind: 'listen', url: `/api/watch/${key}`, part }, 120).finally(() => this.watching.delete(key))

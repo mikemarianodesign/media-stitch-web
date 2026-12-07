@@ -467,7 +467,7 @@ function findLayer(b: Board, ref: any): Layer | undefined {
   const i = ref.lastIndexOf('/'), frame = findLayer(b, ref.slice(0, i))
   return frame && findLayer({ ...b, layers: subtree(b, frame).slice(1) }, ref.slice(i + 1))
 }
-function layer(doc: Doc, e: any): { b: Board; l: Layer } {
+export function layer(doc: Doc, e: any): { b: Board; l: Layer } {
   for (const b of e.board === undefined ? doc.boards : [board(doc, e.board)]) {
     const l = findLayer(b, e.layer ?? e.id)
     if (l) return { b, l }
@@ -514,6 +514,10 @@ function beat(v: any): Beat | null {
   if (v === null) return null
   const bpm = clamp(num(v.bpm, 'bpm'), 20, 400), gap = 60 / bpm, first = num(v.first ?? 0, 'first')
   return { bpm, first: first < 0 ? first + Math.ceil(-first / gap) * gap : first }
+}
+/** A time, which may be in beats, as seconds. */
+export function seconds(b: Board, t: number | string): number {
+  return time(inSeconds({ time: t }, () => b.beat ?? refuse(`${b.name} has no beat yet: use find_beat`)).time, 'time')
 }
 /** The beat of the board an edit is about. */
 function beatOf(doc: Doc, e: any): Beat {
