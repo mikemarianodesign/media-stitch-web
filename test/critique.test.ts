@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { RATE, Watcher, loudness, onsets } from '../src/core/critique.ts'
+import { TOPICS, guide, type Topic } from '../src/server/guide.ts'
+
+/** Left half one grey and right half another, shifted a little to move. */
+const frame = (a: number, b: number, shift = 0) => {
+  const px = new Uint8ClampedArray(96 * 54 * 4).fill(255)
+  for (let y = 0; y < 54; y++) for (let x = 0; x < 96; x++) px.fill(x < 48 + shift ? a : b, (y * 96 + x) * 4, (y * 96 + x) * 4 + 3)
+  return px
+}
+const watch = (n: number, f: (i: number) => Uint8ClampedArray) => { const w = new Watcher(); for (let i = 0; i < n; i++) w.add(f(i)); return w.result() }
+
+test('a cut is found on its frame, and movement is not one', () => {
+  assert.deepEqual(watch(90, i => frame(i < 45 ? 40 : 200, i < 45 ? 90 : 120, i % 9)).cuts, [45 / RATE])
+  assert.deepEqual(watch(90, i => frame(40, 90, i % 9)).cuts, [])
+})
+test('blank frames, a cut onto one, and the end hold', () => {
+  const r = watch(120, i => i >= 30 && i < 42 ? frame(255, 255) : frame(40, 120, i < 60 ? i % 9 : 0))
+  assert.deepEqual(r.blank, [[1, 1.4]])
+  assert.deepEqual(r.badCuts, [1])
+  assert.ok(Math.abs(r.endHold - 2) < 0.1)
+  assert.equal(watch(60, i => frame(40, 120, i % 9)).endHold, 0)
+})
+test('loudness matches the standard', () => {
+  // EBU Tech 3341: a stereo 1 kHz sine peaking at -23 dBFS reads -23 LUFS.
+  const tone = Float32Array.from({ length: 48000 * 5 }, (_, i) => 10 ** (-23 / 20) * Math.sin(2 * Math.PI * 1000 * i / 48000))
+  const r = loudness([tone, tone])
+  assert.ok(Math.abs(r.lufs + 23) < 0.1, String(r.lufs))
+  assert.ok(Math.abs(r.peak + 23) < 0.1)
+  assert.equal(loudness([new Float32Array(96000)]).lufs, -Infinity)
+})
+test('a sound is found where it starts', () => {
+  const x = Float32Array.from({ length: 48000 }, (_, i) => i < 24000 ? 0 : Math.sin(i) * Math.exp(-(i - 24000) / 3000))
+  const on = onsets(x)
+  assert.equal(on.length, 1)
+  assert.ok(Math.abs(on[0]! - 0.5) < 0.01)
+})
+test('every guide topic has its page', async () => {
+  for (const t of Object.keys(TOPICS) as Topic[]) assert.match(await guide(t), /^# /)
+})

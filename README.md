@@ -21,6 +21,20 @@ claude mcp add --transport http media-stitch-web http://localhost:47614/mcp
 
 Then ask for something: "Make a 9:16 ad for my app from the recording in ~/Movies."
 
+In Claude Code you can add the plugin instead, which connects it and adds a `reel` skill. Start `claude` in this folder and run these two:
+
+```
+/plugin marketplace add ./
+/plugin install media-stitch-web@media-stitch-web
+```
+
+## It knows how to make a reel
+
+The know-how comes with the tools, so it works with any agent that speaks MCP:
+
+- **`guide`** has how to plan a reel, how to make it move, and how to judge it. The pages are in `src/server/guide`; edit them to change how your videos come out.
+- **`critique`** watches an export and hands the agent contact sheets, phone-size frames, the frames round each cut, and measurements: empty frames, still stretches, how long the end card holds, loudness. The agent scores it and fixes the worst three problems. It works on any video on your computer, so ask it to critique one you already have.
+
 ## Edit by hand
 
 You and the agent work on the same file. Every change, yours or its, is one undo step.
@@ -59,7 +73,8 @@ Files live in `~/Media Stitch Web`, each a folder with a `project.json` and its 
 | `src/core` | The document, keyframes and edits. Pure, no browser; covered by `npm test`. An agent's edits and yours are the same commands (`edits.ts`). |
 | `src/render/skia.ts` | **The only thing that draws.** Canvas, screenshots and MP4 all call it, so they cannot disagree. |
 | `src/web` | The page: editor, timeline, decoding, MP4 encoding (WebCodecs, through Mediabunny). |
-| `src/server` | Files on disk and the MCP tools. |
+| `src/server` | Files on disk, the MCP tools and the guide. |
+| `skills` | The Claude Code skill. It only points at the guide. |
 
 The server listens on 127.0.0.1 only and refuses requests from other web pages. It does not ask before letting an agent on your computer connect.
 

@@ -1,0 +1,43 @@
+# Motion and layout
+
+A still device on a flat gradient with hard cuts looks unfinished. Build these in from the first export. Numbers are for a 1080x1920 board.
+
+## Layout
+
+- Apps cover the top 12% and bottom 20% of a 9:16 post. Keep words out of both, and 80 points in from the sides.
+- Headlines 90 to 150 points, nothing under 40.
+- Leave 90 points clear between the words and whatever is under them, at its LARGEST after any push-in. A headline block ending near y 345 and a phone starting at y 440 or lower works.
+- A phone screen is a video with cornerRadius about 60, over a dark rounded rectangle 12 points bigger all round. There are no groups, so animate both with the same keys.
+- No giant words behind the device.
+- Over footage, words need a scrim: a tall rectangle with a gradient of several stops, dark to "#00000000". A short fade reads as a hard edge.
+
+## Background
+
+- A glow that answers the footage: one ellipse about 1600 wide, radial gradient to the same colour with alpha 00, or a solid with blur 170, at opacity 0.4. Key its fill to whatever is on screen.
+- Motes: about 18 small ellipses, 6 to 16 points, opacity 0.25 to 0.6, each drifting up on one linear pair of keys.
+- Lock both so the person does not pick them up.
+
+## Type
+
+- In: blur 18 to 0, scale 1.18 to 1, opacity 0 to 1 over 0.32 s, easing overshoot. Out: blur 0 to 14 and opacity to 0 over 0.2 s.
+- The HOOK headline is the exception: whole and sharp on frame 0, with only a small settle (scale 1.08 to 1).
+- Small lines: revealStyle "rise" by word. Kickers above a headline: "typewriter".
+
+## Footage
+
+- A clip starts ON the action: within 0.3 s of something happening. Use speed to fit two or three of it in.
+- Back-to-back clips share a time: one's end is the next one's start, since end is exclusive.
+- Punch in: set anchor to the point that matters, then key scale 1 to 1.25 with snap. Or key crop, a push that leaves the frame where it is.
+- A hit: scale 0.94 to 1 with overshoot, plus three rotation keys over 0.3 s for a shake.
+- Hold a moment with freeze.
+- A label must be true for every frame it is on. Check the first and last frame of each.
+
+## Devices and scene changes
+
+- Nothing is ever quite still: rotation plus or minus 1.4 degrees every 4 s, or a 2 to 4% push-in.
+- A whip. Out: center -1100 in x, rotation -9, blur 0 to 22, over 0.33 s. In: from +820 with blur 20, over 0.36 s, easing ease, starting 0.1 s BEFORE the other finishes. Any later, or with overshoot, and a few frames are empty.
+- The layer on its way out goes in FRONT, or the new backdrop hides it on the cut.
+
+## The end
+
+Everything lands by 1.1 s into the end card and stops moving 1.5 s before the end, sparkles and pulses included.

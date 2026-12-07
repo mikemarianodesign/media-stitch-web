@@ -10,6 +10,7 @@ export class Page {
   private tabs: ServerResponse[] = []
   private waiting = new Map<string, { tab: ServerResponse; ok: (v: any) => void; fail: (e: Error) => void }>()
   private jobs = new Map<string, Job>()
+  readonly watching = new Map<string, string>()
   private store: Store
   private address: string
 
@@ -59,9 +60,16 @@ export class Page {
     return this.ask({ kind: 'screenshot', doc, board: board.id, times, width }, 50)
   }
 
-  export(doc: Doc, project: string, board: Board): string {
+  critique(path: string, hits: number[]): Promise<{ findings: string; images: { name: string; data: string }[] }> {
+    // The page can be sent only a file it has been asked to watch.
+    const key = newID()
+    this.watching.set(key, path)
+    return this.ask({ kind: 'critique', url: `/api/watch/${key}`, hits }, 180).finally(() => this.watching.delete(key))
+  }
+
+  export(doc: Doc, project: string, board: Board, as?: string): string {
     const job: Job = { id: newID(), done: Promise.resolve() }
-    const name = doc.boards.length > 1 ? `${doc.boards.indexOf(board) + 1} ${board.name}` : doc.name
+    const name = as ?? (doc.boards.length > 1 ? `${doc.boards.indexOf(board) + 1} ${board.name}` : doc.name)
     job.done = this.ask({ kind: 'export', doc, board: board.id }, 3600)
       .then(async data => { job.path = await this.store.writeExport(project, name, data) })
       .catch(e => { job.error = e.message })

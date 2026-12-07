@@ -1,10 +1,12 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
-import { join } from 'node:path'
+import { stat } from 'node:fs/promises'
+import { extname, isAbsolute, join } from 'node:path'
 import { z } from 'zod'
 import { applyEdits, board, describe, insert, setProps } from '../core/edits.ts'
 import { newLayer, type Doc } from '../core/model.ts'
 import type { Page } from './page.ts'
 import type { Store } from './store.ts'
+import { TOPICS, guide, type Topic } from './guide.ts'
 import { instructions } from './instructions.ts'
 
 const text = (v: unknown) => ({ type: 'text' as const, text: typeof v === 'string' ? v : JSON.stringify(v) })
@@ -39,6 +41,9 @@ export function tools(store: Store, page: Page): McpServer {
     })
   const doc = (): Doc => store.doc ?? (() => { throw new Error('No file is open; use new_file or open_file') })()
   const boardRef = z.union([z.string(), z.number()]).optional().describe('Board id, name or index. Default: the first.')
+
+  tool('guide', `How to make good work here. Topics: ${Object.entries(TOPICS).map(([k, v]) => `${k} (${v})`).join('; ')}.`,
+    { topic: z.enum(Object.keys(TOPICS) as [Topic, ...Topic[]]) }, async a => [text(await guide(a.topic))])
 
   tool('list_files', 'List the files in the workspace, and which is open.', {}, async () =>
     [text({ workspace: store.root, open: store.project, files: await store.list() })])
@@ -105,10 +110,22 @@ fill and background are a hex colour or {colors:[...], stops?, angle (0 right, 9
   const report = (j: { id: string; path?: string; error?: string }) =>
     text(j.path ? `Exported to ${j.path}` : j.error ? `Export failed: ${j.error}` : `Still exporting. Call job_status {"job":"${j.id}"}`)
 
-  tool('export', 'Export a board as an MP4. A long one replies with a job id.', { board: boardRef }, async a =>
-    [report(await page.wait(page.export(doc(), store.project!, board(doc(), a.board)), 45))])
+  tool('export', 'Export a board as an MP4. A long one replies with a job id. Give a name to keep the last export, such as "Launch v2".', { board: boardRef, name: z.string().optional() }, async a =>
+    [report(await page.wait(page.export(doc(), store.project!, board(doc(), a.board), a.name), 45))])
 
   tool('job_status', 'Wait for an export.', { job: z.string() }, async a => [report(await page.wait(a.job, 45))])
+
+  tool('critique', 'Watch a finished video and get contact, phone-size and cut sheets, with what can be measured: empty frames, still stretches, the end hold, loudness. Any video on this computer, so also a way to look through footage. Then score it as guide topic critique says.',
+    { path: z.string().optional().describe('Absolute path. Default: the open file\'s newest export.'), hits: z.array(z.number()).max(40).optional().describe('Seconds that should have a sound.') }, async a => {
+      const path = a.path ?? await store.lastExport()
+      if (!path) throw new Error('Nothing has been exported; use export, or give a path')
+      if (!isAbsolute(path) || !['.mp4', '.mov', '.m4v', '.webm'].includes(extname(path).toLowerCase()) || !await stat(path).catch(() => null)) throw new Error(`No video at ${path}`)
+      const r = await page.critique(path, a.hits ?? [])
+      return [
+        text(`${path}\n${r.findings}`),
+        ...r.images.flatMap(i => [text(i.name.toUpperCase()), { type: 'image' as const, data: i.data, mimeType: 'image/jpeg' }]),
+      ]
+    })
 
   return mcp
 }

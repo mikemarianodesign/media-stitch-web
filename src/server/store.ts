@@ -101,6 +101,13 @@ export class Store {
     return { kind, file, ...info }
   }
 
+  async lastExport(): Promise<string | null> {
+    if (!this.project) return null
+    const dir = join(this.dir(this.project), 'exports')
+    const found = await Promise.all((await readdir(dir).catch(() => [])).filter(f => f.endsWith('.mp4')).map(async f => ({ path: join(dir, f), at: (await stat(join(dir, f))).mtimeMs })))
+    return found.sort((a, b) => b.at - a.at)[0]?.path ?? null
+  }
+
   async writeExport(project: string, name: string, data: Uint8Array) {
     const dir = join(this.dir(project), 'exports')
     await mkdir(dir, { recursive: true })

@@ -128,6 +128,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   }
   if (path.startsWith('/api/result/') && post)
     return sendJSON(res, page.answer(path.slice(12), await body(req), req.headers['content-type'] ?? '') ? 200 : 404, {})
+  if (path.startsWith('/api/watch/')) return sendFile(req, res, page.watching.get(path.slice(11)) ?? '')
   if (path.startsWith('/fonts/')) return sendFile(req, res, (await fonts())[Number(path.slice(7))]?.path ?? '')
   if (path.startsWith('/media/')) {
     const [, , project = '', file = ''] = path.split('/')

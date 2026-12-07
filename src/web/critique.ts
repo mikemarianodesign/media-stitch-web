@@ -1,0 +1,88 @@
+// Watch a finished video and lay it out as sheets, for an agent to judge.
+
+import { ALL_FORMATS, Input, UrlSource, VideoSampleSink } from 'mediabunny'
+import { RATE, Watcher, findings, loudness, onsets } from '../core/critique.ts'
+
+export async function critique(address: string, hits: number[], progress: (f: number) => void) {
+  const input = new Input({ formats: ALL_FORMATS, source: new UrlSource(new URL(address, location.href)) })
+  try {
+    const track = await input.getPrimaryVideoTrack()
+    if (!track) throw new Error('That file has no picture')
+    const sink = new VideoSampleSink(track), begin = await track.getFirstTimestamp()
+    const width = await track.getDisplayWidth(), height = await track.getDisplayHeight()
+    const duration = await track.computeDuration() - begin
+    if (duration > 300) throw new Error('That is over five minutes; this is for short videos')
+
+    // Four times the size it is measured at: shrunk in one go, fine detail shimmers and hides the cuts.
+    const small = context(96 * 4, Math.max(2, Math.round(96 * height / width)) * 4)
+    const watcher = new Watcher(), total = Math.max(1, Math.round(duration * RATE))
+    let n = 0
+    for await (const f of sink.samplesAtTimestamps(Array.from({ length: total }, (_, i) => begin + (i + 0.5) / RATE))) {
+      if (f) {
+        f.draw(small, 0, 0, small.canvas.width, small.canvas.height)
+        f.close()
+        watcher.add(quarter(small.getImageData(0, 0, small.canvas.width, small.canvas.height)))
+      }
+      if (++n % 15 === 0) progress(n / total)
+    }
+    const picture = watcher.result()
+
+    const tall = height > width, every = Math.max(1, Math.ceil(duration / 40))
+    const times = Array.from({ length: Math.ceil(duration / every) }, (_, i) => i * every)
+    const images: { name: string; data: string }[] = []
+    const sheet = async (name: string, at: number[], tile: number, columns: number, marked?: number) => {
+      const h = Math.round(tile * height / width), label = 18
+      const c = context(tile * Math.min(columns, at.length), Math.ceil(at.length / columns) * (h + label))
+      c.fillStyle = '#111'; c.fillRect(0, 0, c.canvas.width, c.canvas.height)
+      c.font = '12px sans-serif'; c.strokeStyle = '#ff3b30'; c.lineWidth = 3
+      let i = 0
+      for await (const f of sink.samplesAtTimestamps(at.map(t => begin + t + 0.5 / RATE))) {
+        const x = i % columns * tile, y = Math.floor(i / columns) * (h + label)
+        if (f) { f.draw(c, x, y, tile, h); f.close() }
+        c.fillStyle = '#ccc'; c.fillText(`${at[i]!.toFixed(2)}s`, x + 4, y + h + 13)
+        if (i % columns === marked) c.strokeRect(x + 1.5, y + 1.5, tile - 3, h - 3)
+        i++
+      }
+      const data = (c.canvas as HTMLCanvasElement).toDataURL('image/jpeg', 0.85)
+      images.push({ name, data: data.slice(data.indexOf(',') + 1) })
+    }
+    await sheet('contact', times, tall ? 180 : 360, tall ? 8 : 4)
+    await sheet('phone', times, tall ? 108 : 180, tall ? 10 : 6)
+    // Three frames before each cut and four after, a few cuts to a sheet.
+    for (let i = 0; i < Math.min(picture.cuts.length, 15); i += 5)
+      await sheet(`cuts ${i / 5 + 1}`, picture.cuts.slice(i, i + 5).flatMap(t => Array.from({ length: 8 }, (_, k) => Math.max(0, Math.min(t + (k - 3) / RATE, duration - 1 / RATE)))), tall ? 120 : 180, 8, 3)
+
+    const hasSound = !!await input.getPrimaryAudioTrack()
+    const buffer = hasSound ? await fetch(address).then(r => r.arrayBuffer()).then(b => new OfflineAudioContext(2, 1, 48000).decodeAudioData(b)) : null
+    const channels = buffer ? Array.from({ length: buffer.numberOfChannels }, (_, i) => buffer.getChannelData(i)) : []
+    const starts = hits.length && channels.length ? onsets(channels[0]!.map((v, i) => channels.reduce((s, c) => s + c[i]!, 0) / channels.length)) : []
+    return {
+      images,
+      findings: findings({
+        width, height, duration, picture,
+        sound: buffer ? loudness(channels) : null,
+        hits: hits.map(at => ({ at, off: starts.length ? starts.map(t => t - at).reduce((a, b) => Math.abs(b) < Math.abs(a) ? b : a) : null })),
+      }),
+    }
+  } finally { input.dispose() }
+}
+
+/** A quarter the size each way, every pixel the average of sixteen. */
+function quarter({ data, width }: ImageData): Uint8ClampedArray {
+  const w = width / 4, out = new Uint8ClampedArray(data.length / 16)
+  for (let i = 0; i < out.length; i++) {
+    const c = i % 4, p = (i - c) / 4, x = p % w * 4, y = (p - p % w) / w * 4
+    let sum = 0
+    for (let dy = 0; dy < 4; dy++) for (let dx = 0; dx < 4; dx++) sum += data[((y + dy) * width + x + dx) * 4 + c]!
+    out[i] = sum / 16
+  }
+  return out
+}
+
+function context(w: number, h: number): CanvasRenderingContext2D {
+  const c = document.createElement('canvas')
+  c.width = w; c.height = h
+  const x = c.getContext('2d', { willReadFrequently: true })!
+  x.imageSmoothingQuality = 'high'
+  return x
+}

@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "media-stitch-web": { "type": "http", "url": "http://localhost:47614/mcp" }
+  }
+}

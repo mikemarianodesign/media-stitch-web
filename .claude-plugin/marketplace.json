@@ -1,0 +1,6 @@
+{
+  "name": "media-stitch-web",
+  "description": "Media Stitch Web",
+  "owner": { "name": "Media Stitch Web" },
+  "plugins": [{ "name": "media-stitch-web", "source": "./", "description": "Make reels, ads and launch videos with Media Stitch Web." }]
+}

@@ -8,6 +8,7 @@ import { icon, setIcon } from './icons.ts'
 import { actions, inspector, setFonts } from './inspector.ts'
 import { layers, startLayers, toggleLayers } from './layers.ts'
 import { Media, clips } from './media.ts'
+import { critique } from './critique.ts'
 import { exportVideo, screenshot } from './output.ts'
 import { fitBoard, place, startView, view, spaceDown, startSpace, zoomKey } from './view.ts'
 import { startPanes } from './panes.ts'
@@ -350,8 +351,12 @@ ruler.onpointermove = e => { if (ruler.hasPointerCapture(e.pointerId)) scrub(e) 
 /** Jobs run one at a time: they share a canvas. */
 let queue: Promise<unknown> = Promise.resolve()
 async function job(m: any) {
-  const b = (m.doc as Doc).boards.find(b => b.id === m.board)!
   try {
+    if (m.kind === 'critique') {
+      await post(`/api/result/${m.id}`, await critique(m.url, m.hits, f => toast(`Watching the video: ${Math.round(f * 100)}%`, true)))
+      return toast('Watched the video')
+    }
+    const b = (m.doc as Doc).boards.find(b => b.id === m.board)!
     if (m.kind === 'screenshot') {
       await post(`/api/result/${m.id}`, await screenshot(renderer, media, b, m.times, m.width))
     } else {
