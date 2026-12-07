@@ -1,22 +1,42 @@
 // What can be measured about a finished video: pictures and sound in, findings out. Pure; the page decodes.
 
-import { isVisible, layerEnd, type Board } from './model.ts'
+import { toWorld } from './frames.ts'
+import { bounds } from './geometry.ts'
+import { resolve, rgba } from './keyframes.ts'
+import { ancestors, layerEnd, type Board, type Fill, type Layer } from './model.ts'
 
 export const RATE = 30
 
-/** What a video made here is known to hold, rather than guessed from looking: when something big comes or goes, and the sounds put in. */
-export interface Made { cuts: number[]; sounds: { name: string; start: number; end: number }[] }
+/** What a video made here is known to hold, rather than guessed from looking: when the scene changes, when anything at all comes or goes, and the sounds put in. */
+export interface Made { cuts: number[]; changes: number[]; sounds: { name: string; start: number; end: number }[] }
 export function made(board: Board): Made {
-  const cuts = new Set<number>(), sounds: Made['sounds'] = []
+  const cuts = new Set<number>(), changes = new Set<number>(), sounds: Made['sounds'] = []
   for (const l of board.layers) {
-    const end = layerEnd(l, board)
-    if (l.hidden || end <= l.start) continue
-    if (l.type === 'audio') { if (!l.muted) sounds.push({ name: l.name, start: l.start, end }); continue }
-    const scale = Math.max(l.scale, ...l.keys.map(k => k.values.scale ?? 0)), [w, h] = l.size
-    if (Math.min(w * scale, board.width) * Math.min(h * scale, board.height) < board.width * board.height / 4) continue
-    for (const t of [l.start, end]) if (t > 0.05 && t < board.duration - 0.05 && (isVisible(l, board, t) || isVisible(l, board, t - 1 / RATE))) cuts.add(Math.round(t * RATE))
+    const around = [l, ...ancestors(board, l)], start = Math.max(...around.map(f => f.start)), end = Math.min(...around.map(f => layerEnd(f, board)))
+    if (around.some(f => f.hidden) || end <= start) continue
+    if (l.type === 'audio') { if (!l.muted) sounds.push({ name: l.name, start: l.start, end: layerEnd(l, board) }); continue }
+    for (const [t, look] of [[start, start], [end, end - 1 / RATE]] as const) {
+      if (t < 0.05 || t > board.duration - 0.05) continue
+      changes.add(Math.round(t * RATE))
+      if (covers(board, l, look) >= 0.4) cuts.add(Math.round(t * RATE))
+    }
   }
-  return { cuts: [...cuts].sort((a, b) => a - b).map(i => i / RATE), sounds }
+  const times = (s: Set<number>) => [...s].sort((a, b) => a - b).map(i => i / RATE)
+  return { cuts: times(cuts), changes: times(changes), sounds }
+}
+/** How much of the board a layer hides. Words, a scrim, and what is fading in or still off the edge hide none of it. */
+function covers(board: Board, l: Layer, t: number): number {
+  const clear = (f: Fill) => (typeof f === 'string' ? [f] : f.colors).some(c => rgba(c)[3] < 128)
+  if (l.type === 'text' || (l.type !== 'image' && l.type !== 'video' && clear(resolve(l, t).fill))) return 0
+  const get = (id: string) => { const x = board.layers.find(x => x.id === id); return x && resolve(x, t) }
+  const around = ancestors(board, l).map(f => resolve(f, t)), now = resolve(l, t)
+  if ([now, ...around].reduce((o, x) => o * x.opacity, 1) < 0.5) return 0
+  let [x0, y0, x1, y1] = [0, 0, board.width, board.height]
+  for (const x of [now, ...around.filter(f => f.clip)]) {
+    const r = bounds([toWorld(x, x.parent, get)])
+    x0 = Math.max(x0, r.x0); y0 = Math.max(y0, r.y0); x1 = Math.min(x1, r.x1); y1 = Math.min(y1, r.y1)
+  }
+  return Math.max(x1 - x0, 0) * Math.max(y1 - y0, 0) / (board.width * board.height)
 }
 
 /** One small RGBA frame at a time, in order, RATE a second. */
@@ -61,7 +81,7 @@ export class Watcher {
   }
 
   /** `known`: where the edits are, when that is known. */
-  result(known?: number[]) {
+  result(known?: Pick<Made, 'cuts' | 'changes'>) {
     const { diff, detail, mean, cover } = this, n = diff.length
     // A cut is a frame far more different from the last than its neighbours are.
     let cuts: number[] = []
@@ -73,8 +93,8 @@ export class Watcher {
       if ((diff[i]! > Math.max(0.06, 4 * usual) || (i > 4 && diff[i]! > Math.max(0.035, 8 * before))) && diff[i]! >= Math.max(...diff.slice(Math.max(0, i - 2), i + 3))) cuts.push(i)
     }
     // Of the edits, those that can be seen; and what else looked like a cut is something in a clip, or moving fast.
-    const inside = known ? cuts.filter(i => !known.some(t => Math.abs(t * RATE - i) < 1.5)) : []
-    if (known) cuts = known.map(t => Math.round(t * RATE)).filter(i => i > 0 && i < n && diff[i]! > 0.03)
+    const inside = known ? cuts.filter(i => !known.changes.some(t => Math.abs(t * RATE - i) < 1.5)) : []
+    if (known) cuts = known.cuts.map(t => Math.round(t * RATE)).filter(i => i > 0 && i < n && diff[i]! > 0.03)
     // A whip, slide or zoom between scenes: much of the frame changing for a fifth of a second or so. Footage that always does that is not one.
     const usual = [...diff].sort((a, b) => a - b)[n >> 1] ?? 0
     const moves = runs(diff.map(d => d > Math.max(0.045, 3 * usual)), 5 / RATE).filter(([a, b]) => a > 0.1 && b - a < 2)
@@ -184,8 +204,17 @@ function limit(channels: Float32Array[], most: number) {
   for (const c of channels) for (let i = 0; i < n; i++) { const k = Math.floor(i / STEP), f = i % STEP / STEP; c[i] = c[i]! * (g[k]! * (1 - f) + g[k + 1]! * f) }
 }
 
-/** Where sounds start: sudden rises in energy, in the treble or, for a thump under music, in the bass. */
-export function onsets(x: Float32Array, rate = 48000): number[] {
+export const onsets = (x: Float32Array, rate = 48000) => attacks(x, rate).map(a => a.at)
+/** What is heard at a moment, as how far off it is: the hardest start within a tenth of a second, or failing that the nearest. */
+export function heard(all: Attack[], at: number): number | null {
+  const close = all.filter(a => Math.abs(a.at - at) <= 0.1)
+  const best = close.length ? close.reduce((a, b) => b.rise > a.rise ? b : a) : all.length ? all.reduce((a, b) => Math.abs(b.at - at) < Math.abs(a.at - at) ? b : a) : null
+  return best && best.at - at
+}
+
+export interface Attack { at: number; rise: number }
+/** Where sounds start, and how hard: sudden rises in energy, in the treble or, for a thump under music, in the bass. */
+export function attacks(x: Float32Array, rate = 48000): Attack[] {
   const HOP = 240, hops = Math.floor(x.length / HOP), treble = new Float64Array(hops), bass = new Float64Array(hops)
   let low = 0
   const k = 1 - Math.exp(-2 * Math.PI * 150 / rate)
@@ -199,11 +228,15 @@ export function onsets(x: Float32Array, rate = 48000): number[] {
     const level = Array.from(e, (_, i) => { let s = 0; for (let j = Math.max(0, i - over + 1); j <= i; j++) s += e[j]!; return 10 * Math.log10(s / over + quiet) })
     const back = over * 2 + 2
     const rise = level.map((v, i) => i < back ? 0 : v - Math.max(...level.slice(i - back, i - over + 1)))
-    return rise.flatMap((r, i) => r > least && r >= Math.max(...rise.slice(Math.max(0, i - 6), i + 7)) ? [i * HOP / rate] : [])
+    return rise.flatMap((r, i) => r > least && r >= Math.max(...rise.slice(Math.max(0, i - 6), i + 7)) ? [{ at: i * HOP / rate, rise: r }] : [])
   }
-  const out: number[] = []
+  const out: Attack[] = []
   // Both at once are one sound.
-  for (const t of [...starts(treble, 1, 4, 1e-9), ...starts(bass, 4, 6, 1e-6)].sort((a, b) => a - b)) if (!out.length || t - out.at(-1)! > 0.05) out.push(t)
+  for (const t of [...starts(treble, 1, 4, 1e-9), ...starts(bass, 4, 6, 1e-6)].sort((a, b) => a.at - b.at)) {
+    const last = out.at(-1)
+    if (!last || t.at - last.at > 0.05) out.push(t)
+    else last.rise = Math.max(last.rise, t.rise)
+  }
   return out
 }
 
@@ -241,12 +274,8 @@ export function findings(m: Measured, footage = false): string {
   else out.push(`sound: ${m.sound.lufs.toFixed(1)} LUFS, range ${m.sound.range.toFixed(1)} LU, peak ${m.sound.peak.toFixed(1)} dB`
     + (Math.abs(m.sound.lufs + 14) > 1 ? '  (aim for -14 LUFS)' : '') + (m.sound.peak > -1 ? '  (peak above -1)' : ''))
   if (m.sound?.levels.length && Number.isFinite(m.sound.lufs)) out.push(`how loud each second is, in LUFS: ${m.sound.levels.map(v => v < -60 ? 'silent' : Math.round(v)).join(' ')}`)
-  if (m.sounds) {
-    for (const h of m.hits) out.push(`hit at ${s(h.at)}: ${placed(h.at, m.sounds)}`)
-    return done()
-  }
-  if (m.hits.length && (m.busy ?? 0) > 3) out.push(`the sound has something starting ${m.busy!.toFixed(0)} times a second, so a near hit below proves little`)
-  for (const h of m.hits) out.push(`hit at ${s(h.at)}: ${h.off === null ? 'no sound starts anywhere' : Math.abs(h.off) > 0.15 ? 'no sound could be made out starting within 150 ms (music can hide one)' : `nearest sound ${h.off >= 0 ? '+' : ''}${Math.round(h.off * 1000)} ms`}`)
+  if (m.hits.length && (m.busy ?? 0) > 3) out.push(`the sound has something starting ${m.busy!.toFixed(0)} times a second, so one near a hit below proves little`)
+  for (const h of m.hits) out.push(`hit at ${s(h.at)}: ${h.off === null ? 'no sound starts anywhere' : Math.abs(h.off) > 0.15 ? 'no sound could be made out starting within 150 ms (music can hide one)' : `a sound lands ${apart(h.off)}`}${m.sounds ? `; ${placed(h.at, m.sounds)}` : ''}`)
   return done()
 
   function done() {
@@ -255,10 +284,11 @@ export function findings(m: Measured, footage = false): string {
   }
 }
 
+const apart = (off: number) => { const ms = Math.round(off * 1000); return ms === 0 ? 'on it' : `${Math.abs(ms)} ms ${ms < 0 ? 'before' : 'after'}` }
+
 /** The effect nearest a moment: one that starts there, or that is leading up to it. Anything long is music. */
 function placed(at: number, sounds: Made['sounds']): string {
   const near = sounds.filter(s => s.end - s.start < 4).map(s => ({ s, off: Math.abs(s.start - at) <= Math.abs(s.end - at) || at - s.start < 0.4 ? s.start - at : s.end - at })).sort((a, b) => Math.abs(a.off) - Math.abs(b.off))[0]
-  if (!near || Math.abs(near.off) > 0.4) return 'no effect was put there, only whatever the music does'
-  const ms = Math.round(near.off * 1000), starts = near.off === near.s.start - at
-  return `"${near.s.name}" ${starts ? 'starts' : 'ends'} ${ms === 0 ? 'on it' : `${Math.abs(ms)} ms ${ms < 0 ? 'before' : 'after'}`}`
+  if (!near || Math.abs(near.off) > 0.4) return 'no effect was put there, so that is the music or a clip'
+  return `"${near.s.name}" ${near.off === near.s.start - at ? 'starts' : 'ends'} ${apart(near.off)}`
 }

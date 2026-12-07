@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { RATE, Watcher, findings, loudness, made, master, onsets } from '../src/core/critique.ts'
+import { RATE, Watcher, findings, heard, loudness, made, master, onsets } from '../src/core/critique.ts'
 import { TOPICS, guide, type Topic } from '../src/server/guide.ts'
 import { newBoard, newLayer } from '../src/core/model.ts'
 
@@ -79,9 +79,26 @@ test('a video made here is judged by its own edits and sounds', () => {
   assert.deepEqual(m.cuts, [1.5])
   const w = new Watcher()
   for (let i = 0; i < 90; i++) w.add(i < 45 ? frame(40, 90) : i < 60 ? frame(200, 120) : frame(20, 250))
-  const picture = w.result(m.cuts)
+  const picture = w.result(m)
   assert.deepEqual([picture.cuts, picture.inside], [[1.5], [2]])
-  const said = findings({ width: 1, height: 1, duration: 3, picture, sound: null, sounds: m.sounds, hits: [{ at: 1.5, off: 0 }, { at: 2.5, off: 0 }] })
-  assert.match(said, /hit at 1.50: "pop" starts on it/)
-  assert.match(said, /hit at 2.50: no effect/)
+  const said = findings({ width: 1, height: 1, duration: 3, picture, sound: null, sounds: m.sounds, hits: [{ at: 1.5, off: 0 }, { at: 2.5, off: 0.012 }] })
+  assert.match(said, /hit at 1.50: a sound lands on it; "pop" starts on it/)
+  assert.match(said, /hit at 2.50: a sound lands 12 ms after; no effect/)
+})
+test('only what changes the scene is a cut', () => {
+  const b = newBoard('9:16', 'B'), put = (type: 'rectangle' | 'frame', p: object) => { const l = newLayer(type, b); Object.assign(l, { size: [1080, 1920] }, p); b.layers.push(l); return l }
+  put('rectangle', { start: 1, fill: { colors: ['#000000', '#00000000'] } })
+  put('rectangle', { start: 2, size: [600, 900] })
+  put('rectangle', { start: 2.2, keys: [{ time: 2.2, values: { opacity: 0 }, in: 'ease', out: 'ease' }, { time: 3, values: { opacity: 1 }, in: 'ease', out: 'ease' }] })
+  put('rectangle', { start: 2.5, center: [1620, 960] })
+  const scene = put('frame', { start: 3 })
+  put('rectangle', { parent: scene.id, start: 0 })
+  assert.deepEqual(made(b).cuts, [3])
+  assert.deepEqual(made(b).changes, [1, 2, 2.2, 2.5, 3])
+})
+test('the hardest sound near a moment is the one heard', () => {
+  const all = [{ at: 1.01, rise: 5 }, { at: 1.06, rise: 20 }, { at: 3, rise: 9 }]
+  assert.ok(Math.abs(heard(all, 1)! - 0.06) < 1e-9)
+  assert.equal(heard(all, 2.5), 0.5)
+  assert.equal(heard([], 1), null)
 })

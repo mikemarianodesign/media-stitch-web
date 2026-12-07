@@ -1,7 +1,7 @@
 // Watch a finished video and lay it out as sheets, for an agent to judge.
 
 import { ALL_FORMATS, Input, UrlSource, VideoSampleSink } from 'mediabunny'
-import { RATE, Watcher, findings, loudness, onsets, type Made } from '../core/critique.ts'
+import { RATE, Watcher, attacks, findings, heard, loudness, type Made } from '../core/critique.ts'
 
 /** A closer look at part of it: frames across from-to, and the frames around each of times. */
 export interface Look { from?: number; to?: number; times?: number[]; grid?: boolean }
@@ -83,7 +83,7 @@ export async function critique(address: string, hits: number[], look: Look | nul
       }
       if (++n % 15 === 0) progress(n / total)
     }
-    const picture = watcher.result(known?.cuts)
+    const picture = watcher.result(known ?? undefined)
 
     const every = Math.max(1, Math.ceil(duration / 20)) / 2
     const times = Array.from({ length: Math.ceil(duration / every) }, (_, i) => i * every)
@@ -99,14 +99,14 @@ export async function critique(address: string, hits: number[], look: Look | nul
     const hasSound = !!await input.getPrimaryAudioTrack()
     const buffer = hasSound ? await fetch(address).then(r => r.arrayBuffer()).then(b => new OfflineAudioContext(2, 1, 48000).decodeAudioData(b)) : null
     const channels = buffer ? Array.from({ length: buffer.numberOfChannels }, (_, i) => buffer.getChannelData(i)) : []
-    const starts = hits.length && channels.length ? onsets(channels[0]!.map((v, i) => channels.reduce((s, c) => s + c[i]!, 0) / channels.length)) : []
+    const starts = hits.length && channels.length ? attacks(channels[0]!.map((v, i) => channels.reduce((s, c) => s + c[i]!, 0) / channels.length)) : []
     return {
       images,
       findings: findings({
         width, height, duration, picture, busy: starts.length / duration,
         sounds: known?.sounds,
         sound: buffer ? loudness(channels) : null,
-        hits: hits.map(at => ({ at, off: starts.length ? starts.map(t => t - at).reduce((a, b) => Math.abs(b) < Math.abs(a) ? b : a) : null })),
+        hits: hits.map(at => ({ at, off: heard(starts, at) })),
       }, footage),
     }
   } finally { input.dispose() }
