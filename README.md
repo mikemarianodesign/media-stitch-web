@@ -83,3 +83,7 @@ Icons are [Material Symbols](https://fonts.google.com/icons) by Google, under th
 ## Not here yet
 
 Frames and auto layout, a brand library, linked boards, chroma key, PNG export, emoji (no emoji font), and other browsers.
+
+## License
+
+[MIT](LICENSE). The icons have their own: see above.

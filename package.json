@@ -1,6 +1,7 @@
 {
   "name": "media-stitch-web",
   "version": "0.0.1",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "description": "A local, agent-first tool for animated social posts and short video ads.",
