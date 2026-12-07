@@ -5,7 +5,7 @@ A still device on a flat gradient with hard cuts looks unfinished. Build these i
 ## Layout
 
 - Apps cover the top 12% and bottom 20% of a 9:16 post. Keep words out of both (so from y 230 to y 1536), and 80 points in from the sides.
-- Headlines 90 to 150 points, nothing under 40. Do not put every one in the same place.
+- Headlines 90 to 150 points, nothing under 40. Do not put every one in the same place. At most 850 wide at rest, since a landing at 1.16 in a scene that also scales gets wider than it looks.
 - Leave 90 points clear between the words and whatever is under them, at its LARGEST after any push-in. One line from y 240 and a phone from y 480 works; two lines, from y 600.
 - Resizing a frame does not resize what is in it. To make the whole thing bigger, set scale.
 - Words over a busy picture: a thick outline (stroke, about 8% of fontSize) reads as a game or a sticker; a scrim reads as anything else.
@@ -36,6 +36,7 @@ A still device on a flat gradient with hard cuts looks unfinished. Build these i
 - A hit: scale 0.94 to 1 with overshoot, plus three rotation keys over 0.3 s for a shake.
 - Show the interesting part, not the whole phone, when the part that matters would be small. critique with footage, times and grid rules a frame of it in pixels; give that part as cropPixels, in a box of the same shape. Read the colour at the footage's edges with get_screenshot's colors and make the scene's fill that, and fade the join with a frame whose mask is on and whose fill is a gradient to transparent.
 - Recordings seldom show the finger. Where a tap really happens, put a ring on it: an ellipse with a white stroke and no fill (fill "#00000000"), about 120 across, scale 0.4 to 1.4 and opacity 1 to 0 over 0.35 s. If the footage is dark, still or all one picture, say so and ask for a better recording: say what to open, and to leave a second between taps.
+- An app's own pop-ups and status lines distract. Pick another moment (sync makes that one edit), crop them out, or put your words on the app's own banner over them, rather than a dark slab.
 - Show only what the words say. If it says snow, snow must be plain to see.
 - Leave out people's private details: names, places, dates, results.
 - Hold a moment with freeze.
@@ -49,7 +50,7 @@ A still device on a flat gradient with hard cuts looks unfinished. Build these i
 - To change a colour ON a beat, keyframe the fill at each beat with easing hold: a held key keeps its value until the next key, then jumps. Two ordinary keys a frame apart show a muddy blend.
 - The layer on its way out goes in FRONT, or the new backdrop hides it on the cut.
 
-- Doors: two copies of something the product has (poles, curtains, cards) slide in from both sides, meet on the beat over about 0.2 s, hide the cut behind them for a frame or two, and open again.
+- No gimmick between scenes: no doors, curtains, or cards closing over the picture. A clean cut on the beat is nearly always better. Use a transition of the product's own only if that is how the product itself moves.
 
 ## Scenes
 
@@ -63,6 +64,6 @@ Each goes to the back, so the one on its way out is in front. The next is alread
 
 ## The end
 
-Store badges: the official artwork only, never redrawn, and only for the stores it is really in. If you cannot tell, ask, or end on its name and "Download free".
+Store badges: the official artwork only, never redrawn, and only for the stores it is really in. A live store link or the person's word is proof; a build sent for review or in testing is not. If you cannot tell, ask, or end on its name and "Download free".
 
 Everything lands by 1.1 s into the end card and stops moving 1.5 s before the end, sparkles and pulses included.

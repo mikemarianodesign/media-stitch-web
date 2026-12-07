@@ -517,7 +517,8 @@ function beat(v: any): Beat | null {
 }
 /** A time, which may be in beats, as seconds. */
 export function seconds(b: Board, t: number | string): number {
-  return time(inSeconds({ time: t }, () => b.beat ?? refuse(`${b.name} has no beat yet: use find_beat`)).time, 'time')
+  const at = time(inSeconds({ time: t }, () => b.beat ?? refuse(`${b.name} has no beat yet: use find_beat`)).time, 'time')
+  return typeof t === 'string' ? secs(at) : at
 }
 /** The beat of the board an edit is about. */
 function beatOf(doc: Doc, e: any): Beat {
