@@ -2,6 +2,7 @@
 // line per edit out. A bad edit is refused with a reason and the rest of the batch goes on.
 
 import { animated, quantize, resolve, setKey, valueAt } from './keyframes.ts'
+import { inSeconds, type Beat } from './beat.ts'
 import { reparent } from './frames.ts'
 import { bounds } from './geometry.ts'
 import { ADJUST, BLENDS, FILTERS, GREEN, TINTS, FPS, LAYOUT, PRESETS, ancestors, layerEnd, subtree, tidy, tops, type Layout, newID, sourceTime, newBoard, newLayer, type Animatable, type Board, type Doc, type Easing, type Fill, type Layer, type LayerType, type Prop, type Reveal } from './model.ts'
@@ -27,7 +28,7 @@ export function applyEdits(doc: Doc, edits: any[], files: (Imported | string | u
     // Each edit works on a copy, so one that fails half way leaves nothing behind.
     const copy = structuredClone(current)
     try {
-      const r = perform(copy, e ?? {}, files[i])
+      const r = perform(copy, inSeconds(e ?? {}, () => beatOf(copy, e)), files[i])
       copy.boards.forEach(tidy)
       const before = current
       current = copy
@@ -282,6 +283,7 @@ function perform(doc: Doc, e: any, file?: Imported | string): { message: string;
       if (e.name !== undefined) b.name = str(e.name, 'name')
       if (e.duration !== undefined) b.duration = quantize(clamp(num(e.duration, 'duration'), 0.1, 600))
       if (e.background !== undefined) b.background = fill(e.background)
+      if (e.beat !== undefined) b.beat = beat(e.beat)
       if (e.index !== undefined) {
         const to = clamp(Math.round(num(e.index, 'index')), 0, doc.boards.length - 1)
         doc.boards = doc.boards.filter(x => x !== b)
@@ -309,6 +311,7 @@ function perform(doc: Doc, e: any, file?: Imported | string): { message: string;
       b.height = Math.round(clamp(num(from.height, 'height'), 16, 4096))
       b.duration = quantize(clamp(num(from.duration, 'duration'), 0.1, 600))
       b.background = fill(from.background)
+      b.beat = beat(from.beat ?? null)
       b.layers = reviveAll(from.layers, b)
       const name = str(e.name ?? from.name, 'name'), used = new Set(doc.boards.map(b => b.name)), stem = name.replace(/ \d+$/, '')
       b.name = name
@@ -486,6 +489,16 @@ function layout(v: any): Layout {
     align: oneOf(v.align, ends, 'align'), justify: oneOf(v.justify, [...ends, 'between'], 'justify'), hug: oneOf(v.hug, ['both', 'width', 'height', 'none'], 'hug'),
   }
 }
+function beat(v: any): Beat | null {
+  if (v === null) return null
+  const bpm = clamp(num(v.bpm, 'bpm'), 20, 400), gap = 60 / bpm, first = num(v.first ?? 0, 'first')
+  return { bpm, first: first < 0 ? first + Math.ceil(-first / gap) * gap : first }
+}
+/** The beat of the board an edit is about. */
+function beatOf(doc: Doc, e: any): Beat {
+  const ref = e.layer ?? e.id, b = ref !== undefined && e.op !== 'board' ? layer(doc, e).b : board(doc, e.board)
+  return b.beat ?? refuse(`"b" counts beats, and ${b.name} has no beat yet: use find_beat, or op board with beat {bpm, first}`)
+}
 function preset(v: any): [number, number] { return PRESETS[v] ?? refuse(`preset: one of ${Object.keys(PRESETS).join(', ')}`) }
 
 /** One word for a whole move. `a` is how it arrives, `b` how it leaves. */
@@ -633,7 +646,7 @@ export function describe(doc: Doc) {
   return {
     file: doc.name,
     boards: doc.boards.map(b => ({
-      id: b.id, name: b.name, size: [b.width, b.height], duration: b.duration, background: b.background,
+      id: b.id, name: b.name, size: [b.width, b.height], duration: b.duration, background: b.background, ...(b.beat ? { beat: { bpm: round(b.beat.bpm), first: round(b.beat.first) } } : {}),
       layers: b.layers.map(l => {
         const base: any = newLayer(l.type, b)
         const { id, type, name, parent, center: [cx, cy], size: [w, h], keys, ...rest } = l

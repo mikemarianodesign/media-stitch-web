@@ -7,12 +7,14 @@ import { CATEGORIES, GOOGLE, findFonts } from '../core/google.ts'
 import { applyEdits, board, describe, type Imported } from '../core/edits.ts'
 import { EFFECTS, MUSIC, makeSound } from '../core/sounds.ts'
 import type { Doc } from '../core/model.ts'
+import { beatTime, heardOf, onBoard } from '../core/beat.ts'
 import { FORMATS, type Page } from './page.ts'
 import type { Settings } from './settings.ts'
 import type { Store } from './store.ts'
 import { TOPICS, guide, type Topic } from './guide.ts'
 import { instructions } from './instructions.ts'
 
+const SOUNDS = ['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.flac', '.mp4', '.mov', '.m4v', '.webm']
 const text = (v: unknown) => ({ type: 'text' as const, text: typeof v === 'string' ? v : JSON.stringify(v) })
 
 /** A sound made here, brought in like any file. */
@@ -106,10 +108,11 @@ Each edit is one of:
 {op:"shift", layer, by} moves a layer and its keys in time  {op:"duplicate", layer, to?: board} copies it, to another board if you say  {op:"toBoard", layers:[...], to: board, by?:[x, y]} moves layers to another board
 {op:"delete", layer}  {op:"order", layer, to:"front"|"back"|"forward"|"backward"}
 {op:"frame", layers:[...], props?} groups layers in a new frame  {op:"unframe", layer} ungroups  {op:"place", layers:[...], in: frame or null, or before or after: layer}
-{op:"board", board?, name?, duration?, background?, preset?, index? (its place in the row)}  {op:"addBoard", name, preset}  {op:"duplicateBoard", board, name?}  {op:"deleteBoard", board}
+{op:"board", board?, name?, duration?, background?, preset?, beat? {bpm, first: seconds}, index? (its place in the row)}  {op:"addBoard", name, preset}  {op:"duplicateBoard", board, name?}  {op:"deleteBoard", board}
+Once a board has a beat (find_beat gives it one), any time may be in beats: at:"b8" is 8 beats after the first, "b8.5" half way to the next, and duration:"b2" lasts two.
 layer is an id or a unique name, so a layer added earlier in the batch can be named later in it.
 Animatable props: frame, center, x, y, size, rotation, scale, opacity, blur, cornerRadius, fontSize, reveal, volume, fill, textColor, crop [x, y, width, height] in fractions of the picture, or cropPixels in its own pixels (animate it for a push-in; null resets); the box shows only that part. On pictures and videos: exposure, contrast, saturation, warmth (each -1 to 1), hue (degrees), tintAmount (0 to 1).
-Other props: name, hidden, locked (the person cannot pick it up on the canvas; lock backdrops and glows), start, end, anchor, blend (normal, multiply, screen, overlay, plus), stroke {color,width}, shadow {color,x,y,blur}, text, font (any Google Font by its exact name; see find_fonts), weight (100 to 900), align, lineHeight, letterSpacing (% of size), revealStyle, revealUnit, sizing (fill, fit), filter (none, vivid, warm, cool, faded, dramatic, noir: sets the five picture dials at once), greenScreen {color, reach, soft, spill} (takes a colour out, green or any other; color is the screen's as filmed, so look first; reach, soft and spill are 0 to 1) or null, tint {color, mode: flat (a one-colour logo recoloured), color (keeps the light and dark), multiply, screen, overlay} or null, trimStart, sync [source seconds, board seconds] (instead of trimStart: that moment of the clip lands on that moment of the board), speed, muted, freezeAt (source seconds), fit for text (box; width: the box is as big as the words; height: as tall as they wrap).
+Other props: name, hidden, locked (the person cannot pick it up on the canvas; lock backdrops and glows), start, end, anchor, blend (normal, multiply, screen, overlay, plus), stroke {color,width} (on text, an outline), shadow {color,x,y,blur}, text, font (any Google Font by its exact name; see find_fonts), weight (100 to 900), align, lineHeight, letterSpacing (% of size), revealStyle, revealUnit, sizing (fill, fit), filter (none, vivid, warm, cool, faded, dramatic, noir: sets the five picture dials at once), greenScreen {color, reach, soft, spill} (takes a colour out, green or any other; color is the screen's as filmed, so look first; reach, soft and spill are 0 to 1) or null, tint {color, mode: flat (a one-colour logo recoloured), color (keeps the light and dark), multiply, screen, overlay} or null, trimStart, sync [source seconds, board seconds] (instead of trimStart: that moment of the clip lands on that moment of the board), speed, muted, freezeAt (source seconds), fit for text (box; width: the box is as big as the words; height: as tall as they wrap).
 Frame props: clip (default true), mask (contents show only where the fill is opaque, so a gradient to a transparent colour fades a picture out), layout {flow:"row"|"column", gap, padding:[sides, top and bottom], align and justify: start|center|end (justify also between), hug: both|width|height|none} or null. In a layout a child may set fillWidth, fillHeight.
 fill and background are a hex colour or {colors:[...], stops?, angle (0 right, 90 down), kind:"linear"|"radial"}.`,
     { edits: z.array(z.record(z.string(), z.any())) }, async a => {
@@ -130,6 +133,24 @@ fill and background are a hex colour or {colors:[...], stops?, angle (0 right, 9
       const done = r.outcomes.filter(o => o.ok).length
       if (done) { await store.change(r.doc); page.show(`${done} edit${done === 1 ? '' : 's'} made`) }
       return [text(r.outcomes.map(o => o.message).join('\n'))]
+    })
+
+  tool('find_beat', 'Find the tempo of music, and how loud each second of it is, to see where it builds and drops. Give a layer, trimmed and placed already, and its board takes on that beat: edits can then say times in beats, and dragging in the timeline snaps to them. Or a path, only to hear about it.',
+    { layer: z.string().optional().describe('A sound, or a video with sound.'), path: z.string().optional().describe('Absolute path.') }, async a => {
+      const d = doc, b = a.layer ? d().boards.find(b => b.layers.some(l => l.id === a.layer || l.name === a.layer)) : undefined
+      const l = b?.layers.find(l => l.id === a.layer) ?? b?.layers.find(l => l.name === a.layer)
+      if (a.layer ? l?.type !== 'audio' && l?.type !== 'video' : !a.path) throw new Error(a.layer ? `No sound or video called ${a.layer}` : 'Give a layer or a path')
+      const path = l ? join(store.dir(store.project!), 'media', l.media!) : a.path
+      if (!isAbsolute(path) || !SOUNDS.includes(extname(path).toLowerCase()) || !await stat(path).catch(() => null)) throw new Error(`No sound at ${path}`)
+      const project = store.project, r = await page.listen(path, b && l ? heardOf(l, b) : undefined), s = (v: number) => Math.round(v * 1000) / 1000
+      const loud = `how loud each second${l ? ' of the file' : ''} is, in LUFS: ${r.levels.map(v => v === null || v < -60 ? 'silent' : Math.round(v)).join(' ')}`
+      if (!r.beat) return [text(`No steady beat in it.\n${loud}`)]
+      const heard = `${s(r.beat.bpm)} bpm: a beat is ${s(60 / r.beat.bpm)} s and the first is at ${s(r.beat.first)} s of the file`
+      if (!b || !l || store.project !== project) return [text(`${heard}\n${loud}`)]
+      const on = onBoard(r.beat, l)
+      await store.change(applyEdits(d(), [{ op: 'board', board: b.id, beat: on }]).doc)
+      page.show(`Found the beat: ${s(on.bpm)} bpm`)
+      return [text(`${heard}\n${b.name} now counts in it: "b0" is ${s(on.first)} s, "b4" ${s(beatTime(on, 4))} s, and the last is "b${Math.floor((b.duration - on.first) * on.bpm / 60)}". Which beat starts a bar is for you to hear or guess: usually every fourth from the first.\n${loud}`)]
     })
 
   tool('import_media', 'Copy one image, video or audio file into the open file and place it as a layer; for several, apply_edits with op import. Give path, or media to place something the file already holds. props are as in apply_edits; with no frame it is fitted to 70% of the board.',

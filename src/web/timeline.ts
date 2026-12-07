@@ -1,5 +1,6 @@
 // The rows under the canvas: what is on the board, and when.
 
+import { nearestBeat } from '../core/beat.ts'
 import { quantize } from '../core/keyframes.ts'
 import { layerEnd, subtree, type Board, type Layer } from '../core/model.ts'
 import { icon } from './icons.ts'
@@ -87,7 +88,10 @@ export function startTimeline(hooks: { seek(t: number): void; pause(): void }) {
     if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 3) return
     drag.moved = true
     const b = board()!, w = rows.querySelector('.track')!.getBoundingClientRect().width
-    const by = quantize((e.clientX - drag.x) / w * b.duration)
+    const free = (e.clientX - drag.x) / w * b.duration, edge = drag.kind === 'key' ? drag.time : drag.kind === 'end' ? layerEnd(drag.l, b) : drag.l.start
+    // A beat close by draws it in, unless Command or Control is held.
+    const onto = b.beat && drag.kind !== 'name' && !e.metaKey && !e.ctrlKey ? nearestBeat(b.beat, edge + free) : null
+    const by = onto !== null && onto >= 0 && onto <= b.duration && Math.abs(onto - edge - free) / b.duration * w < 6 ? quantize(onto) - edge : quantize(free)
     drag.edits = retime(drag, by, b)
     if (drag.kind === 'name') { rewind(); drag.edits = reorder(drag, e.clientY) }
     if (drag.kind === 'key') app.key = { layer: drag.l.id, time: drag.keyTo }

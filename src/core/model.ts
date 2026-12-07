@@ -1,5 +1,7 @@
 // The document. Plain JSON on disk: <project>/project.json beside <project>/media/.
 
+import type { Beat } from './beat.ts'
+
 export const FPS = 30
 
 export type Fill = string | Gradient
@@ -118,6 +120,8 @@ export interface Board {
   height: number
   duration: number
   background: Fill
+  /** Of its music, for things to land on. */
+  beat: Beat | null
   /** Paint order: the first layer is at the bottom. */
   layers: Layer[]
 }
@@ -132,7 +136,7 @@ export const newID = () => crypto.randomUUID().slice(0, 8)
 
 export function newBoard(preset = '9:16', name = 'Board 1', duration = 5): Board {
   const [width, height] = PRESETS[preset] ?? PRESETS['9:16']!
-  return { id: newID(), name, width, height, duration, background: '#FFFFFF', layers: [] }
+  return { id: newID(), name, width, height, duration, background: '#FFFFFF', beat: null, layers: [] }
 }
 
 export const newDoc = (name: string, preset?: string, duration?: number): Doc => ({ version: 1, name, boards: [newBoard(preset, undefined, duration)] })

@@ -14,6 +14,8 @@ import { layers, startLayers, toggleLayers } from './layers.ts'
 import { Media, clips } from './media.ts'
 import { cutOut } from './cutout.ts'
 import { critique } from './critique.ts'
+import { beatIn, listen } from './listen.ts'
+import { beatTime, heardOf, onBoard } from '../core/beat.ts'
 import { exportVideo, picture, screenshot } from './output.ts'
 import { boardAt, carryOver, centerBoard, fitBoard, place, row, startView, view, spaceDown, startSpace, zoomKey } from './view.ts'
 import { startPanes } from './panes.ts'
@@ -285,7 +287,7 @@ onChange(() => {
 function ticks() {
   const b = board(), el = $('ticks'), width = $('ruler').clientWidth
   if (!b || !width) return
-  const step = [0.5, 1, 2, 5, 10, 15, 30, 60].find(s => s / b.duration * width > 44) ?? 120, key = `${step} ${b.duration}`
+  const step = [0.5, 1, 2, 5, 10, 15, 30, 60].find(s => s / b.duration * width > 44) ?? 120, key = `${step} ${b.duration} ${b.beat && `${b.beat.bpm} ${b.beat.first} ${width}`}`
   if (el.dataset.key === key) return
   el.dataset.key = key
   el.replaceChildren(...Array.from({ length: Math.ceil(b.duration / step - 1e-6) }, (_, i) => {
@@ -294,6 +296,14 @@ function ticks() {
     t.textContent = `${i * step}s`
     return t
   }))
+  // And the beats, unless they would run together.
+  const { beat } = b, gap = beat ? 60 / beat.bpm : 0
+  if (beat && gap / b.duration * width > 4) for (let n = Math.ceil(-beat.first / gap); beatTime(beat, n) < b.duration; n++) {
+    const t = document.createElement('i')
+    t.style.left = beatTime(beat, n) / b.duration * 100 + '%'
+    if (n % 4 === 0) t.className = 'bar4'
+    el.append(t)
+  }
 }
 new ResizeObserver(ticks).observe($('ruler'))
 
@@ -425,6 +435,13 @@ actions.cutout = async l => {
   try { const { error } = await post('/api/cutout', { layer: l.id }); if (error) toast(error) } catch (e) { toast((e as Error).message) }
   cutting = false
   changed()
+}
+actions.findBeat = async l => {
+  const b = board()!, sound = await media.sound(l.media!), beat = sound && beatIn(sound, heardOf(l, b))
+  if (!beat) return toast(sound ? 'No steady beat in it' : 'There is no sound in it')
+  const on = onBoard(beat, l)
+  await commit([{ op: 'board', board: b.id, beat: on }])
+  toast(`${Math.round(on.bpm * 100) / 100} bpm. Dragging in the timeline snaps to it.`)
 }
 actions.cutting = () => cutting
 /** A plain background is whatever colour is round the edge of the picture. */
@@ -559,6 +576,7 @@ async function job(m: any) {
       await post(`/api/result/${m.id}`, await critique(m.url, m.hits, m.look, m.footage, m.known, m.sheets, f => toast(`Watching the video: ${Math.round(f * 100)}%`, true)))
       return toast('Watched the video')
     }
+    if (m.kind === 'listen') { await post(`/api/result/${m.id}`, await listen(m.url, m.part)); return }
     if (m.kind === 'cutout') {
       const body = await cutOut(m.url)
       await fetch(`/api/result/${m.id}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body })

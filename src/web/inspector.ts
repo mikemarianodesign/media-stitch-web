@@ -26,7 +26,7 @@ export function inspector() {
   const l = ls[0]
   const kind = (f: Fill) => typeof f === 'string' ? 'solid' : `${f.kind}${f.colors.length}`
   const key = app.key && l?.keys.find(k => Math.abs(k.time - app.key!.time) < 0.01)
-  const next = JSON.stringify([b.id, ls.map(l => l.id), l && [l.type, kind(now(l).fill), !!l.stroke, !!l.shadow, !!l.greenScreen, !!l.tint, l.revealStyle, l.freezeAt !== null, animated(l), l.layout && [l.layout.flow, l.layout.hug], parentOf(l)?.layout?.hug], l ? 0 : kind(b.background), key && [app.key, Object.keys(key.values)], doc()?.boards.length])
+  const next = JSON.stringify([b.id, ls.map(l => l.id), l && [l.type, kind(now(l).fill), !!l.stroke, !!l.shadow, !!l.greenScreen, !!l.tint, l.revealStyle, l.freezeAt !== null, animated(l), l.layout && [l.layout.flow, l.layout.hug], parentOf(l)?.layout?.hug], l ? 0 : [kind(b.background), !!b.beat], key && [app.key, Object.keys(key.values)], doc()?.boards.length])
   if (next === shape) { for (const r of refreshers) r(); return }
   shape = next
   refreshers = []
@@ -345,18 +345,23 @@ function layerPanel(chosen: Layer[]): HTMLElement[] {
     refreshers.push(() => { mute.ariaPressed = String(first().muted) })
     const level = pct('volume_up', 'Volume', 'volume')
     level.append(mute)
+    const find = document.createElement('button')
+    find.className = 'wide'
+    find.textContent = 'Find the beat'
+    find.title = 'Work out its tempo, for the timeline to snap to'
+    find.onclick = () => actions.findBeat(first())
     return [l.freezeAt !== null ? box('ac_unit', 'Frozen at (seconds into the clip)', number(() => first().freezeAt ?? 0, v => set({ freezeAt: v }), { min: 0, step: 0.1 }))
-      : pair(box('content_cut', 'Starts at (seconds into the clip)', number(() => first().trimStart, v => set({ trimStart: v }), { min: 0, step: 0.1 })), box('speed', 'Speed', number(() => first().speed, v => set({ speed: v }), { min: 0.1, max: 10, step: 0.25 }))), level]
+      : pair(box('content_cut', 'Starts at (seconds into the clip)', number(() => first().trimStart, v => set({ trimStart: v }), { min: 0, step: 0.1 })), box('speed', 'Speed', number(() => first().speed, v => set({ speed: v }), { min: 0.1, max: 10, step: 0.25 }))), level, ...(l.freezeAt === null ? [find] : [])]
   }
   if (media && !picture) out.push(section('Sound', sound()))
   if (visual) out.push(section('Appearance', [
     pair(pct('opacity', 'Opacity', 'opacity'), num('blur_circular', 'Blur', 'blur', { min: 0 })),
     pair(box('contrast', 'Blend mode', choice([...BLENDS], () => first().blend, v => set({ blend: v }))), boxy ? num('rounded_corner', 'Corner radius', 'cornerRadius', { min: 0 }) : null)]))
   if (one && (l.type === 'rectangle' || l.type === 'ellipse' || l.type === 'frame')) out.push(section('Fill', fillFields(() => cur().fill, f => edits({ fill: f })), diamond('fill')))
-  if (one && visual && !text) out.push(section('Stroke', l.stroke ? [
+  if (one && visual) out.push(section(text ? 'Outline' : 'Stroke', l.stroke ? [
     colour(() => first().stroke?.color ?? '#000000', v => edits({ stroke: { ...first().stroke, color: v } })),
-    pair(box('line_weight', 'Stroke width', number(() => first().stroke?.width ?? 0, v => set({ stroke: { ...first().stroke, width: v } }), { min: 0 })))] : [],
-    l.stroke ? minus('Remove the stroke', () => set({ stroke: null })) : plus('Add a stroke', () => set({ stroke: { color: '#000000', width: 4 } }))))
+    pair(box('line_weight', text ? 'Outline width' : 'Stroke width', number(() => first().stroke?.width ?? 0, v => set({ stroke: { ...first().stroke, width: v } }), { min: 0 })))] : [],
+    l.stroke ? minus(text ? 'Remove the outline' : 'Remove the stroke', () => set({ stroke: null })) : plus(text ? 'Add an outline' : 'Add a stroke', () => set({ stroke: { color: '#000000', width: 4 } }))))
   if (one && visual) out.push(section('Shadow', l.shadow ? [
     colour(() => first().shadow?.color ?? '#000000', v => edits({ shadow: { ...first().shadow, color: v } })),
     pair(...(['x', 'y'] as const).map(p => box(p.toUpperCase(), p === 'x' ? 'Across' : 'Down', number(() => first().shadow?.[p] ?? 0, v => set({ shadow: { ...first().shadow, [p]: v } })))),
@@ -371,7 +376,7 @@ async function dropper(): Promise<string | null> {
   if (!Dropper) { toast('This browser cannot pick colors off the screen. Use Chrome or Edge.'); return null }
   return new Dropper().open().then((r: any) => r.sRGBHex, () => null)
 }
-export const actions = { cutout: (_: Layer) => {}, cutting: () => false, backdropOf: async (_: Layer): Promise<string | null> => null, duplicate() {}, remove() {}, crop() {}, group() {}, ungroup() {} }
+export const actions = { cutout: (_: Layer) => {}, cutting: () => false, findBeat: (_: Layer) => {}, backdropOf: async (_: Layer): Promise<string | null> => null, duplicate() {}, remove() {}, crop() {}, group() {}, ungroup() {} }
 
 const parentOf = (l: Layer) => l.parent ? board()?.layers.find(f => f.id === l.parent) : undefined
 /** A layout begins as close as it can come to how things already are. */
@@ -405,5 +410,8 @@ function boardPanel(): HTMLElement[] {
   const size = () => Object.entries(PRESETS).find(([, [w, h]]) => w === b().width && h === b().height)?.[0] ?? `${b().width} × ${b().height}`
   return [title,
     section('Setup', [box('title', 'Name', name), pair(box('fit_screen', 'Size', choice(Object.keys(PRESETS), size, v => { commit(write({ preset: v })) })), box('timer', 'Length (seconds)', number(() => b().duration, v => send(write({ duration: v })), { min: 0.1, max: 600, step: 0.5 })))]),
+    section('Beat', b().beat ? [pair(box('music_note', 'Beats a minute', number(() => b().beat?.bpm ?? 120, v => send(write({ beat: { ...b().beat, bpm: v } })), { min: 20, max: 400 })),
+      box('first_page', 'First beat at (seconds)', number(() => b().beat?.first ?? 0, v => send(write({ beat: { ...b().beat, first: v } })), { min: 0, step: 0.01 })))] : [],
+      b().beat ? minus('Remove the beat', () => commit(write({ beat: null }))) : plus('Add a beat for the timeline to snap to', () => commit(write({ beat: { bpm: 120, first: 0 } })))),
     section('Background', fillFields(() => b().background, f => write({ background: f })))]
 }

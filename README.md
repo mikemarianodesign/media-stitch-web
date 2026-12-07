@@ -67,6 +67,7 @@
 - A timeline with keyframes for position, size, rotation, color, opacity, blur, crop, volume and more
 - Easing, including snap, overshoot, bounce and elastic
 - Copy one layer's animation to others
+- Finds the beat of a song, and snaps the timeline to it
 - Music and sound, mixed into the video, with volume you can animate
 
 **Boards and export**
@@ -197,6 +198,7 @@ That last one works on any short video you have, even if it was made somewhere e
 | **Add music or a sound effect** | Press the music note, at the bottom of the canvas |
 | **Crop a picture or video** | Double-click it |
 | **Change when it appears** | Drag its bar in the timeline, or the bar's ends |
+| **Cut to the beat** | Select the song and press Find the beat; dragging in the timeline then snaps to it. Hold Command or Control to drag freely |
 | **Group things** | Select them and press ⌘G |
 | **Cut a picture to a shape** | Add a frame (**#**), round its corners, and drag the picture into it |
 | **Take out a green screen** | Select the picture or video, then press **+** beside **Green screen** |

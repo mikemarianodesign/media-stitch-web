@@ -2,6 +2,7 @@
 
 import type { ServerResponse } from 'node:http'
 import { moves, newID, type Board, type Doc } from '../core/model.ts'
+import type { Beat } from '../core/beat.ts'
 import { made, type Made } from '../core/critique.ts'
 import type { Store } from './store.ts'
 
@@ -64,6 +65,13 @@ export class Page {
       j.error ? w.fail(new Error(j.error)) : w.ok(j)
     }
     return true
+  }
+
+  /** The beat of a sound, and how loud each second of it is. */
+  listen(path: string, part?: [number, number]): Promise<{ beat: Beat | null; duration: number; levels: number[] }> {
+    const key = newID()
+    this.watching.set(key, path)
+    return this.ask({ kind: 'listen', url: `/api/watch/${key}`, part }, 120).finally(() => this.watching.delete(key))
   }
 
   screenshot(doc: Doc, board: Board, times: number[], width: number, o: { sheet?: boolean; colors?: [number, number][] } = {}): Promise<{ images: string[]; warnings: string[]; colors: string[][] }> {
