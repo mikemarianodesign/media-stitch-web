@@ -3,7 +3,7 @@ import CanvasKitInit, { type CanvasKit, type Image, type Surface } from 'canvask
 import wasm from 'canvaskit-wasm/bin/canvaskit.wasm?url'
 import { quantize } from '../core/keyframes.ts'
 import { bounds } from '../core/geometry.ts'
-import { PRESETS, isVisible, shownMedia, layerEnd, moves, tops, sourceTime, type Board, type Doc } from '../core/model.ts'
+import { PRESETS, isVisible, shownMedia, layerEnd, moves, tops, pictureTime, sourceTime, type Board, type Doc } from '../core/model.ts'
 import { Renderer, type Assets } from '../render/skia.ts'
 import { copyBoard, pasteAnimation, startClipboard } from './clipboard.ts'
 import { crop, finishTyping, overlay, point, startEditing, type } from './edit.ts'
@@ -185,7 +185,7 @@ async function pump(b: Board, id: string, mine: number) {
     if (f && mine === run) frames.set(id, f.canvas)
     return
   }
-  const it = (await media.sink(l, 1280)).canvases(sourceTime(l, Math.max(app.time, l.start)))
+  const it = (await media.sink(l, 1280)).canvases(pictureTime(l, Math.max(app.time, l.start)))
   for await (const f of it) {
     while (mine === run && f.timestamp > l.trimStart + (app.time - l.start) * l.speed) await wait()
     if (mine !== run || app.time >= layerEnd(l, b)) break

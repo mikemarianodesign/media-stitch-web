@@ -2,7 +2,7 @@
 
 import type { Image } from 'canvaskit-wasm'
 import { ALL_FORMATS, CanvasSink, Input, UrlSource, type InputVideoTrack } from 'mediabunny'
-import { FPS, ancestors, shownMedia, isVisible, layerEnd, sourceTime, type Board, type Layer } from '../core/model.ts'
+import { FPS, ancestors, shownMedia, isVisible, layerEnd, pictureTime, type Board, type Layer } from '../core/model.ts'
 import type { Assets, Renderer } from '../render/skia.ts'
 
 type Frame = HTMLCanvasElement | OffscreenCanvas
@@ -93,7 +93,7 @@ export class Media {
     const out = new Map<string, Frame>()
     await Promise.all(clips(board).filter(l => isVisible(l, board, t)).map(async l => {
       const sink = await this.sink(l, maxSide)
-      const f = await sink.getCanvas(sourceTime(l, t))
+      const f = await sink.getCanvas(pictureTime(l, t))
       if (f) out.set(l.id, f.canvas)
     }))
     return out
@@ -113,7 +113,7 @@ export class Media {
         const t = n / FPS, frames = new Map<string, Frame>()
         for (const r of readers) {
           if (!r.wanted.has(n)) continue
-          r.it ??= (await this.sink(r.l)).canvasesAtTimestamps([...r.wanted].map(n => sourceTime(r.l, n / FPS)))
+          r.it ??= (await this.sink(r.l)).canvasesAtTimestamps([...r.wanted].map(n => pictureTime(r.l, n / FPS)))
           const next = await r.it.next().catch(e => { throw new Error(`${r.l.name} (${r.l.media}) at ${t.toFixed(2)} s: ${e.message}`) })
           if (!next.done && next.value) r.last = next.value.canvas
           if (r.last) frames.set(r.l.id, r.last)

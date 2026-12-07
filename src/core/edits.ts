@@ -29,8 +29,9 @@ export function applyEdits(doc: Doc, edits: any[], files: (Imported | string | u
     try {
       const r = perform(copy, e ?? {}, files[i])
       copy.boards.forEach(tidy)
+      const before = current
       current = copy
-      outcomes.push({ ok: true, message: `${i}: ${e.op} ${r.message}`, id: r.id, ids: r.ids })
+      outcomes.push({ ok: true, message: `${i}: ${e.op} ${named(r.message, current, before)}`, id: r.id, ids: r.ids })
     } catch (err) {
       if (!(err instanceof Refusal)) throw err
       outcomes.push({ ok: false, message: `${i}: ${e?.op} refused: ${err.message}` })
@@ -38,6 +39,14 @@ export function applyEdits(doc: Doc, edits: any[], files: (Imported | string | u
   })
   if (edits.length > MAX_EDITS) outcomes.push({ ok: false, message: `only the first ${MAX_EDITS} edits were applied` })
   return { doc: current, outcomes }
+}
+
+/** Ids mean nothing to whoever reads them, so each is followed by its name. */
+function named(message: string, ...docs: Doc[]): string {
+  return message.replace(/\b[0-9a-f]{8}\b(?! ")/g, id => {
+    for (const d of docs) for (const b of d.boards) { const l = b.layers.find(l => l.id === id); if (l) return `${id} "${l.name.slice(0, 40)}"` }
+    return id
+  })
 }
 
 function perform(doc: Doc, e: any, file?: Imported | string): { message: string; id?: string; ids?: string[] } {
@@ -79,24 +88,24 @@ function perform(doc: Doc, e: any, file?: Imported | string): { message: string;
       return { message: l.id, id: l.id }
     }
     case 'keyframe': {
-      const { l } = layer(doc, e)
+      const { b, l } = layer(doc, e)
       const t = time(e.time, 'time')
       const { a: inn } = easing(e.easing), { b: out } = easing(e.out ?? e.easing)
       const v = keyValues(l, e.props ?? {}, t)
       if (!Object.keys(v).length) refuse('no animatable props')
-      const held = heldNote(l, v, t)
+      const held = heldNote(b, l, v, t)
       setKey(l, t, v, { in: e.easing && inn, out: (e.out ?? e.easing) && out })
       return { message: `${l.id} at ${secs(t)}s${held}`, id: l.id }
     }
     case 'animate': {
-      const { l } = layer(doc, e)
+      const { b: on, l } = layer(doc, e)
       const at = time(e.at, 'at'), end = at + Math.max(num(e.duration ?? 0.5, 'duration'), 1 / 30)
       const from = keyValues(l, e.from ?? {}, at), to = keyValues(l, e.to ?? {}, end)
       if (!Object.keys({ ...from, ...to }).length) refuse('needs from and/or to')
       // A side not given holds what the layer shows there.
       for (const p of Object.keys(to) as Prop[]) if (!(p in from)) (from as any)[p] = valueAt(l, p, at)
       for (const p of Object.keys(from) as Prop[]) if (!(p in to)) (to as any)[p] = valueAt(l, p, end)
-      const { a, b } = easing(e.easing ?? 'ease'), held = heldNote(l, from, at)
+      const { a, b } = easing(e.easing ?? 'ease'), held = heldNote(on, l, from, at)
       setKey(l, at, from, { out: b })
       setKey(l, end, to, { in: a })
       return { message: `${l.id} ${Object.keys({ ...e.from, ...e.to }).join(', ')} ${secs(at)}s to ${secs(end)}s${[at, end].some(t => Math.abs(quantize(t) - t) > 0.005) ? ', on the nearest frames' : ''}${held}`, id: l.id }
@@ -489,11 +498,13 @@ function easing(v: any): { a: Easing; b: Easing } {
 }
 
 /** Before its first key a property holds that key's value, which is not always what was meant. */
-function heldNote(l: Layer, values: Partial<Animatable>, t: number): string {
-  if (quantize(t) <= l.start + 1e-6) return ''
+function heldNote(b: Board, l: Layer, values: Partial<Animatable>, t: number): string {
+  // Nor does it matter before anything can be seen of it.
+  const seen = Math.max(l.start, ...ancestors(b, l).map(f => f.start))
+  if (quantize(t) <= seen + 1e-6) return ''
   const has = new Set(animated(l))
   const odd = (Object.keys(values) as Prop[]).filter(p => !has.has(p) && JSON.stringify(round(values[p])) !== JSON.stringify(round(l[p])))
-  return odd.length ? `. Note: from ${secs(l.start)}s until then it now has this ${odd.join(', ')} too, not what it was set to` : ''
+  return odd.length ? `. Note: from ${secs(seen)}s until then it now has this ${odd.join(', ')} too, not what it was set to` : ''
 }
 
 // MARK: properties
@@ -606,10 +617,9 @@ export function setProps(l: Layer, props: any, t: number) {
     const [from, at] = nums(props.sync, 2, 'sync') as [number, number]
     if (from < 0 || from > l.mediaDuration) refuse(`sync: it has only ${Math.round(l.mediaDuration * 100) / 100} s`)
     const board = quantize(at)
-    // A little over, so that rounding can never show the frame before.
-    const trim = from - (board - l.start) * l.speed + 0.008
-    if (trim < 0) refuse(`sync: to reach ${from} s by ${secs(board)} s, start it at ${secs(Math.ceil((board - from / l.speed) * FPS) / FPS)} s or later`)
-    l.trimStart = trim
+    const trim = from - (board - l.start) * l.speed
+    if (trim < -0.008) refuse(`sync: to reach ${from} s by ${secs(board)} s, start it at ${secs(Math.ceil((board - from / l.speed) * FPS) / FPS)} s or later`)
+    l.trimStart = Math.max(trim, 0)
   }
   if (l.end !== null && l.end <= l.start) refuse('end must come after start')
 }
