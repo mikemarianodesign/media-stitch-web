@@ -157,7 +157,12 @@ export class Renderer {
     if (!l.revealStyle || l.reveal >= 1) { canvas.drawParagraph(p, x, y); return }
     if (l.reveal <= 0) return
 
-    // Each unit is the whole paragraph seen through that unit's own box.
+    // Each unit is its own LINE seen through the unit's box. The whole paragraph would show the tails of
+    // the line above wherever lines sit close.
+    const alone = p.getLineMetrics().map(m => {
+      const q = s.keep(this.paragraph({ ...l, text: l.text.slice(m.startIndex, m.endExcludingWhitespaces) }))
+      return { p: q, y: m.baseline - (q.getLineMetrics()[0]?.baseline ?? m.baseline) }
+    })
     const units = this.units(p, l)
     const n = units.length
     const window = n > 1 ? 1 / n + (1 - 1 / n) * 0.55 : 1
@@ -177,30 +182,30 @@ export class Renderer {
         if (l.revealStyle === 'blur' && e < 0.99) a.setImageFilter(s.keep(ck.ImageFilter.MakeBlur((1 - e) * l.fontSize * 0.3, (1 - e) * l.fontSize * 0.3, ck.TileMode.Decal, null)))
         canvas.saveLayer(a)
       }
-      // Line boxes meet exactly, so room for overhang is only given where no line adjoins.
-      const top = u[1] < 1 ? pad : 0, bottom = u[3] > p.getHeight() - 1 ? pad : 0
-      canvas.clipRect(ck.LTRBRect(x + u[0], y + u[1] - top, x + u[2], y + u[3] + bottom), ck.ClipOp.Intersect, true)
-      canvas.drawParagraph(p, x, y)
+      canvas.clipRect(ck.LTRBRect(x + u[0], y + u[1] - pad, x + u[2], y + u[3] + pad), ck.ClipOp.Intersect, true)
+      const line = alone[u[4]]!
+      canvas.drawParagraph(line.p, x, y + line.y)
       if (l.revealStyle !== 'typewriter') canvas.restore()
       canvas.restore()
     })
   }
 
-  private units(p: Paragraph, l: Layer): number[][] {
+  /** Left, top, right, bottom, and which line. */
+  private units(p: Paragraph, l: Layer): [number, number, number, number, number][] {
     const ck = this.ck
     // Lines as laid out: each box meets the next, where a font's own height would overlap it.
     let y = 0
     const lines = p.getLineMetrics().map(m => ({ top: y, bottom: (y += m.height) }))
-    if (l.revealUnit === 'line') return lines.map(n => [0, n.top, l.size[0], n.bottom])
+    if (l.revealUnit === 'line') return lines.map((n, i) => [0, n.top, l.size[0], n.bottom, i])
     const rects = (a: number, b: number) => p.getRectsForRange(a, b, ck.RectHeightStyle.Tight, ck.RectWidthStyle.Tight).map(({ rect: [x0, y0, x1, y1] }) => {
-      const mid = (y0! + y1!) / 2, line = lines.find(n => mid < n.bottom) ?? lines.at(-1)!
-      return [x0!, line.top, x1!, line.bottom]
+      const mid = (y0! + y1!) / 2, found = lines.findIndex(n => mid < n.bottom), i = found < 0 ? lines.length - 1 : found
+      return [x0!, lines[i]!.top, x1!, lines[i]!.bottom, i] as const
     })
     const pattern = l.revealUnit === 'word' ? /\S+/g : /\S/gu
     return [...l.text.matchAll(pattern)].flatMap(m => {
       // Words get a little room at the sides for overhang; letters would show their neighbours.
       const pad = l.revealUnit === 'word' ? l.fontSize * 0.06 : 0
-      return rects(m.index, m.index + m[0].length).map(([a, b, c, d]) => [a! - pad, b!, c! + pad, d!])
+      return rects(m.index, m.index + m[0].length).map(([a, b, c, d, i]): [number, number, number, number, number] => [a - pad, b, c + pad, d, i])
     })
   }
 

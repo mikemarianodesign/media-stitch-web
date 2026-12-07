@@ -81,7 +81,7 @@ button.toggle { background: none; height: 24px; width: 24px; padding: 0; color: 
 #inspector { background: var(--panel); border-left: 1px solid var(--line); overflow: auto; scrollbar-width: thin }
 #inspector h2 { display: flex; align-items: center; gap: 2px; font-size: 12px; font-weight: 600; margin: 0; height: 44px; padding: 0 8px 0 14px; position: sticky; top: 0; background: var(--panel); z-index: 2; border-bottom: 1px solid var(--line) }
 #inspector h2 span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: 4px } #inspector h2 > .icon { color: var(--dim) } #inspector h2 svg { width: 18px; height: 18px }
-#inspector section { padding: 6px 14px 10px; border-bottom: 1px solid var(--line); display: grid; gap: 6px }
+#inspector section { padding: 6px 14px 10px; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px }
 #inspector section:has(> h3:only-child) { padding-bottom: 6px }
 #inspector h3 { display: flex; align-items: center; font-size: 12px; font-weight: 600; margin: 0; min-height: 30px } #inspector h3 span { flex: 1 } #inspector h3 .plain { margin-right: -6px; margin-left: 6px }
 #inspector .plain { width: 28px; height: 28px } #inspector .plain svg { width: 18px; height: 18px }
@@ -94,7 +94,7 @@ button.toggle { background: none; height: 24px; width: 24px; padding: 0; color: 
 .aligns { display: flex; justify-content: space-between; margin: -4px -5px 0 }
 .field { display: grid; grid-template-columns: 60px minmax(0, 1fr) auto; align-items: center; gap: 6px } .field > span { color: var(--dim) }
 .colour { display: flex; align-items: center; gap: 2px; height: 28px; background: var(--field); border-radius: 5px; padding: 0 2px 0 5px } .colour:focus-within { box-shadow: inset 0 0 0 1.5px var(--accent) }
-.colour input { background: none; outline: none; flex: 1 } .colour input[type=color] { flex: none; width: 18px; height: 18px; padding: 0; border-radius: 4px; overflow: hidden; cursor: pointer } input[type=color]::-webkit-color-swatch-wrapper { padding: 0 } input[type=color]::-webkit-color-swatch { border: 1px solid #fff3; border-radius: 4px }
+.colour input { min-width: 0; background: none; outline: none; flex: 1 } .colour input[type=color] { flex: none; width: 18px; height: 18px; padding: 0; border-radius: 4px; overflow: hidden; cursor: pointer } input[type=color]::-webkit-color-swatch-wrapper { padding: 0 } input[type=color]::-webkit-color-swatch { border: 1px solid #fff3; border-radius: 4px }
 #inspector button.diamond { width: 9px; height: 9px; min-width: 0; padding: 0; margin: 0 8px 0 3px; rotate: 45deg; border-radius: 1px; background: none; border: 1.3px solid #7d7d7d; flex: none }
 #inspector h3 button.diamond { margin-right: 2px }
 #inspector button.diamond:hover { border-color: #fff } #inspector button.diamond.has { border-color: var(--key) } #inspector button.diamond.on { background: var(--key); border-color: var(--key) }
