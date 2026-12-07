@@ -33,10 +33,13 @@ A still device on a flat gradient with hard cuts looks unfinished. Build these i
 - A clip starts ON the action: within 0.3 s of something happening. Use speed to fit two or three of it in.
 - Back-to-back clips share a time: one's end is the next one's start, since end is exclusive.
 - Punch in: set anchor to the point that matters, then key scale 1 to 1.25 with snap. Or key crop, a push that leaves the frame where it is.
+- Wide, then close. Gameplay or an app shown whole makes everything small, and one framing for over 4 s feels still even while things move in it. Show the set-up wide, cut ON the hit to a close-up of where it lands (cropPixels about half as wide, scale 1.14 to 1 with overshoot), and go wide again. A score or a title that stays put through the cuts ties them together.
+- Slow the close-up to speed 0.5 or so. Below that, footage at 30 frames a second looks like stills.
 - A hit: scale 0.94 to 1 with overshoot, plus three rotation keys over 0.3 s for a shake.
 - Show the interesting part, not the whole phone, when the part that matters would be small. critique with footage, times and grid rules a frame of it in pixels; give that part as cropPixels, in a box of the same shape. Read the colour at the footage's edges with get_screenshot's colors and make the scene's fill that, and fade the join with a frame whose mask is on and whose fill is a gradient to transparent.
 - Recordings seldom show the finger. Where a tap really happens, put a ring on it: an ellipse with a white stroke and no fill (fill "#00000000"), about 120 across, scale 0.4 to 1.4 and opacity 1 to 0 over 0.35 s. If the footage is dark, still or all one picture, say so and ask for a better recording: say what to open, and to leave a second between taps.
 - An app's own pop-ups and status lines distract. Pick another moment (sync makes that one edit), crop them out, or put your words on the app's own banner over them, rather than a dark slab.
+- Watch for a flash inside the footage: apps often whiten the screen for a reveal, and exposure turns that into a blank frame. Split the clip there: the last frame before it, then, on the beat, the first clear frame after. A coloured glow behind the cut is hit enough.
 - Show only what the words say. If it says snow, snow must be plain to see.
 - Leave out people's private details: names, places, dates, results.
 - Hold a moment with freeze.

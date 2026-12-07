@@ -16,7 +16,7 @@ The findings point at problems; you decide. A slow dissolve registers as neither
 1. **Hook.** Would the first 2 seconds stop a thumb? Frame 0 must already show something.
 2. **Readability.** Every word legible on PHONE and clear of the app's own buttons (top 12%, bottom 20% of 9:16).
 3. **Motion.** Weight, overshoot, overlap; nothing linear unless it means to be mechanical. A cut opening on an empty frame costs a point.
-4. **Variety.** Something new every 2 to 4 s; scale, layout and colour change; no trick repeated.
+4. **Variety.** Something new every 2 to 4 s; scale, layout and colour change; no trick repeated. The same framing for over 4 s, however busy, scores 6 at most.
 5. **Brand.** Its own colours, fonts and words, and REAL footage. An invented screen scores 3 at most and is problem 1.
 6. **Sound.** Accents land on the picture, within about 20 ms; the mix breathes. Export sets the loudness; you set the balance. Silent on purpose scores n/a.
 
