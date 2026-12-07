@@ -9,7 +9,7 @@ import { actions, inspector, setFonts } from './inspector.ts'
 import { layers, startLayers, toggleLayers } from './layers.ts'
 import { Media, clips } from './media.ts'
 import { exportVideo, screenshot } from './output.ts'
-import { fitBoard, place, startView, view, zoomKey } from './view.ts'
+import { fitBoard, place, startView, view, spaceDown, startSpace, zoomKey } from './view.ts'
 import { startPanes } from './panes.ts'
 import { app, arrived, board, change, changed, commit, doc, now, onChange, post, select, selected } from './state.ts'
 import { startTimeline, timeline } from './timeline.ts'
@@ -301,6 +301,7 @@ const command = `claude mcp add --transport http media-stitch-web ${location.ori
 $('connect').title = `Copies: ${command}`
 $('connect').onclick = () => navigator.clipboard.writeText(command).then(() => toast('Copied. Paste it in a terminal to connect Claude Code.'), () => toast(command, true))
 
+startSpace(() => app.playing ? pause() : play())
 addEventListener('keydown', e => {
   // A field being typed in has its own undo, delete and arrows.
   if ((e.target as Element).closest('input:not([type=checkbox], [type=color]), select, textarea, dialog, [contenteditable]')) return
@@ -314,7 +315,7 @@ addEventListener('keydown', e => {
   if (mod && (key === ']' || key === '[')) return run(() => { commit(selected().map(l => ({ op: 'order', layer: l.id, to: key === ']' ? 'forward' : 'backward' }))) })
   if (mod && key === '\\') return run(toggleLayers)
   if (mod) return
-  if (e.code === 'Space') return run(() => { if (!e.repeat) app.playing ? pause() : play() })
+  if (e.code === 'Space') return spaceDown(e)
   if (key === 'delete' || key === 'backspace') return run(actions.remove)
   if ((key === 'escape' || key === 'enter') && app.cropping) return run(crop)
   if (key === 'c' && !e.repeat) return run(crop)

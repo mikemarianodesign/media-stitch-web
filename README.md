@@ -25,7 +25,7 @@ Then ask for something: "Make a 9:16 ad for my app from the recording in ~/Movie
 
 You and the agent work on the same file. Every change, yours or its, is one undo step.
 
-- **Zoom:** pinch, or hold ⌘ (Ctrl) and scroll. Scroll with two fingers to pan, or drag with the middle button.
+- **Zoom:** pinch, or hold ⌘ (Ctrl) and scroll. Scroll with two fingers to pan, hold Space and drag, or drag with the middle button.
 - **Layers:** on the left, the front one first. Drag to reorder, double-click to rename, and ⇧ or ⌘ to pick several. Layers not on screen at the playhead are dimmed. ⌘\ hides the panel.
 - **Panels:** drag the line between two panels to resize them, or the one beside the timeline's names. Double-click it to put it back.
 - **Properties:** drag a field's icon or letter sideways to change its number; ⇧ goes ten times faster. The diamond beside a value adds a keyframe.
@@ -36,7 +36,7 @@ You and the agent work on the same file. Every change, yours or its, is one undo
 
 | Key | |
 |---|---|
-| Space | Play or pause |
+| Space | Tap to play or pause; hold and drag to pan |
 | , and . | Back or forward a frame |
 | T, R, O | Add text, a rectangle, an ellipse |
 | Arrows | Nudge; with ⇧, by 10 |

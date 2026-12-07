@@ -61,6 +61,7 @@ export function startView(onMove: () => void) {
   moved = onMove
   stage.addEventListener('wheel', e => {
     e.preventDefault()
+    if (space) space.used = true
     const line = e.deltaMode === 1 ? 16 : 1, r = stage.getBoundingClientRect()
     let dx = e.deltaX * line, dy = e.deltaY * line
     // A pinch arrives as a wheel with Ctrl held. A mouse's wheel steps are far bigger than a pinch's.
@@ -69,20 +70,25 @@ export function startView(onMove: () => void) {
     pan(-dx, -dy)
   }, { passive: false })
 
-  // The middle button drags the canvas.
+  // The middle button drags the canvas, and so does any drag with Space held. Capturing, so the
+  // press never reaches the layers or stops playback.
   let from: { x: number; y: number } | null = null
   stage.addEventListener('pointerdown', e => {
-    if (e.button !== 1) return
+    const held = space && e.button === 0 && !(e.target as Element).closest('#tools')
+    if (e.button !== 1 && !held) return
     e.preventDefault()
+    e.stopImmediatePropagation()
+    if (space) space.used = true
+    document.body.classList.add('panning')
     from = { x: e.clientX, y: e.clientY }
     stage.setPointerCapture(e.pointerId)
-  })
+  }, true)
   stage.addEventListener('pointermove', e => {
     if (!from) return
     pan(e.clientX - from.x, e.clientY - from.y)
     from = { x: e.clientX, y: e.clientY }
   })
-  const end = () => { from = null }
+  const end = () => { from = null; document.body.classList.remove('panning') }
   stage.addEventListener('pointerup', end)
   stage.addEventListener('pointercancel', end)
 
@@ -95,6 +101,26 @@ export function startView(onMove: () => void) {
   }
   document.getElementById('zoomin')!.onclick = () => zoomBy(1.25)
   document.getElementById('zoomout')!.onclick = () => zoomBy(0.8)
+}
+
+/** Space is two keys: a tap plays, and held it is the hand. So which it was is known on release. */
+let space: { at: number; used: boolean } | null = null
+const TAP = 400
+export function spaceDown(e: KeyboardEvent) {
+  e.preventDefault()
+  if (e.repeat || space) return
+  space = { at: e.timeStamp, used: false }
+  document.body.classList.add('hand')
+}
+export function startSpace(tap: () => void) {
+  const release = () => { const s = space; space = null; document.body.classList.remove('hand'); return s }
+  addEventListener('keyup', e => {
+    if (e.code !== 'Space' || !space) return
+    e.preventDefault()   // or a focused button is clicked as well
+    const s = release()!
+    if (!s.used && e.timeStamp - s.at < TAP) tap()
+  })
+  addEventListener('blur', release)
 }
 
 /** True if the key was one of these. */
