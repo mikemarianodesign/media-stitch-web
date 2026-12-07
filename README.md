@@ -15,7 +15,7 @@
 
 [![An animated tour of Media Stitch Web: describe a post and an agent builds it, then background removal, recoloring, green screen, filters, fonts, sizes and the editor](docs/showcase.webp)](docs/showcase.mp4)
 
-<p align="center"><i>An AI agent made this video with Media Stitch Web. <a href="docs/showcase.mp4">Watch it with sound.</a></i></p>
+<p align="center"><i>An AI agent made this video with Media Stitch Web. <a href="docs/showcase.mp4">Watch it with sound</a>, or <a href="#take-the-video-apart">take it apart</a>: it comes with the app.</i></p>
 
 - **Your agent does the work.** It makes layers, animates them, looks at the result and fixes what's wrong.
 - **You can step in any time.** It's a real editor with layers, a timeline and keyframes. You and the agent work on the same file, and everything can be undone.
@@ -101,7 +101,7 @@ npm install
 npm start
 ```
 
-The editor opens in your browser. **Leave that tab open**, because it does all the drawing.
+The editor opens in your browser, with the video above ready to play. **Leave that tab open**, because it does all the drawing.
 
 **2. Connect your agent.** In a second terminal window:
 
@@ -118,6 +118,14 @@ Start `claude` and type:
 It appears in the browser as it's made. When you like it, press **Export** and choose a video or a picture. It's saved in `Media Stitch Web`, in your home folder.
 
 Next time, you only need `npm start`.
+
+### Take the video apart
+
+The video at the top of this page comes with the app, as a file called **Media Stitch Web Showcase**. Press Space to play it. To see how a scene was made, click its lock in the layers list, or ask your agent:
+
+> Open the Media Stitch Web Showcase and explain how the green screen scene works.
+
+It's your own copy, so change anything. If you delete it, it won't come back by itself, but the original is in [`examples`](examples).
 
 <details>
 <summary><b>Using Cursor, VS Code or another agent</b></summary>
@@ -295,9 +303,10 @@ npm run fonts   # update the list of Google Fonts
 | `src/web` | The page: editor, timeline, decoding, critique, and MP4 encoding (WebCodecs, through [Mediabunny](https://mediabunny.dev)). |
 | `src/server` | Files on disk, the MCP tools and the guide. |
 | `skills` | The Claude Code skill. It only points at the guide. |
+| `examples` | Files that are copied in with your own the first time it runs. |
 
 Each video is a folder with a `project.json` and its `media/`, so it works in Git.
 
 ## License
 
-[MIT](LICENSE). Icons are [Material Symbols](https://fonts.google.com/icons) by Google, under the [Apache License 2.0](src/web/icons/LICENSE). The On the Run art shown above, including in the video, belongs to its owner and isn't covered by the MIT license.
+[MIT](LICENSE). Icons are [Material Symbols](https://fonts.google.com/icons) by Google, under the [Apache License 2.0](src/web/icons/LICENSE). The On the Run art, in the pictures and video above and in [`examples`](examples), is included so you can see how the example was made. It belongs to its owner, isn't covered by the MIT license, and can't be reused in your own work.

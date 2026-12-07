@@ -5,10 +5,10 @@ import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, normalize } from 'node:path'
 import { PRESETS } from '../core/model.ts'
 
-export interface Choices { folder: string; agents: boolean; preset: string; duration: number }
+export interface Choices { folder: string; agents: boolean; preset: string; duration: number; welcomed: boolean }
 
 export class Settings {
-  now: Choices = { folder: join(homedir(), 'Media Stitch Web'), agents: true, preset: '9:16', duration: 5 }
+  now: Choices = { folder: join(homedir(), 'Media Stitch Web'), agents: true, preset: '9:16', duration: 5, welcomed: false }
   private path: string
   constructor(path = process.env.MEDIA_STITCH_SETTINGS ?? join(homedir(), '.config', 'media-stitch-web', 'settings.json')) { this.path = path }
 
@@ -32,6 +32,7 @@ function clean(raw: any): Partial<Choices> {
   const out: Partial<Choices> = {}
   if (typeof raw?.folder === 'string' && isAbsolute(raw.folder)) out.folder = raw.folder
   if (typeof raw?.agents === 'boolean') out.agents = raw.agents
+  if (typeof raw?.welcomed === 'boolean') out.welcomed = raw.welcomed
   if (raw?.preset in PRESETS) out.preset = raw.preset
   if (Number.isFinite(raw?.duration)) out.duration = Math.min(Math.max(raw.duration, 1), 300)
   return out

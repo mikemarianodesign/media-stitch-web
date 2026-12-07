@@ -1,6 +1,6 @@
 // Files on disk: <workspace>/<project>/project.json, media/ and exports/.
 
-import { constants, copyFile, cp, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { constants, copyFile, cp, mkdir, readFile, readdir, rename, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { basename, extname, join } from 'node:path'
 import { imageSizeFromFile } from 'image-size/fromFile'
@@ -59,6 +59,17 @@ export class Store {
       if (s) out.push({ name: e.name, modified: s.mtime.toISOString() })
     }
     return out.sort((a, b) => b.modified.localeCompare(a.modified))
+  }
+
+  /** Put a copy of an example with the person's own files, behind them, unless they have one by that name. */
+  async addExample(from: string) {
+    const name = basename(from), dest = this.dir(name), coming = join(this.root, `.${name}`)
+    if (await stat(dest).catch(() => null)) return
+    const oldest = (await this.list()).at(-1)
+    await rm(coming, { recursive: true, force: true })
+    await cp(from, coming, { recursive: true })
+    if (oldest) for (const f of ['project.json', 'thumbnail.jpg']) { const t = Date.parse(oldest.modified) / 1000 - 1; await utimes(join(coming, f), t, t) }
+    await rename(coming, dest)
   }
 
   // MARK: opening

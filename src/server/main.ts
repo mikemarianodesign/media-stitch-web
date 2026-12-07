@@ -25,6 +25,14 @@ const given = process.argv[2] ? resolve(process.argv[2]) : null
 const store = new Store(given ?? settings.now.folder)
 const page = new Page(store, address)
 
+// Something to take apart, once: whoever deletes it has had enough of it.
+if (!given && !settings.now.welcomed)
+  await (async () => {
+    const all = join(here, 'examples')
+    for (const name of await readdir(all)) if (!name.startsWith('.')) await store.addExample(join(all, name))
+    await settings.set({ welcomed: true })
+  })().catch(e => console.error(`Could not add the example: ${e.message}`))
+
 const last = (await store.list().catch(e => { console.error(`Cannot use ${store.root}: ${e.message}`); return [] }))[0]
 if (last) await store.open(last.name).catch(e => console.error(`Could not open ${last.name}: ${e.message}`))
 
