@@ -53,7 +53,7 @@ function named(message: string, ...docs: Doc[]): string {
 function perform(doc: Doc, e: any, file?: Imported | string): { message: string; id?: string; ids?: string[] } {
   switch (e.op) {
     case 'add': {
-      const b = board(doc, e.board)
+      const b = home(doc, e)
       if (!['text', 'rectangle', 'ellipse', 'frame'].includes(e.type)) refuse('type is text, rectangle, ellipse or frame; for a file, op import')
       const l = newLayer(e.type as LayerType, b), f = holder(b, e.in)
       if (f) l.center = [f.size[0] / 2, f.size[1] / 2]
@@ -68,7 +68,7 @@ function perform(doc: Doc, e: any, file?: Imported | string): { message: string;
       // The server has already copied the file in; only it can say what the file is.
       if (!file) refuse('files come in through import_media, or apply_edits from an agent')
       if (typeof file === 'string') return refuse(file)
-      const b = board(doc, e.board), l = newLayer(file!.kind, b), { width, height } = file!
+      const b = home(doc, e), l = newLayer(file!.kind, b), { width, height } = file!
       l.media = file!.file
       l.mediaSize = [width, height]
       l.mediaDuration = file!.duration
@@ -456,6 +456,11 @@ export function board(doc: Doc, ref: any): Board {
   if (ref === undefined || ref === null) return doc.boards[0]!
   const b = typeof ref === 'number' ? doc.boards[ref] : doc.boards.find(b => b.id === ref || b.name === ref)
   return b ?? refuse(`no board ${ref}`)
+}
+/** Where something new goes: the board it names, or that of the layer it goes in or under. */
+function home(doc: Doc, e: any): Board {
+  const by = e.in ?? e.under
+  return e.board === undefined && typeof by === 'string' ? doc.boards.find(b => findLayer(b, by)) ?? board(doc, undefined) : board(doc, e.board)
 }
 function findLayer(b: Board, ref: any): Layer | undefined {
   const byID = b.layers.find(l => l.id === ref)

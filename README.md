@@ -19,7 +19,7 @@
 
 - **Your agent does the work.** It makes layers, animates them, looks at the result and fixes what's wrong.
 - **You can step in any time.** It's a real editor with layers, a timeline and keyframes. You and the agent work on the same file, and everything can be undone.
-- **It shows you ideas first.** Ask for a video and your agent makes three to choose from before it builds one.
+- **It shows you ideas first.** Ask for a video and your agent puts three in front of you. Click the one you like, or say what you'd like instead.
 - **It knows what good looks like.** A guide to pacing, motion and layout is built in, and it critiques its own exports.
 - **It's yours.** No account, no upload, no watermark. Your videos are folders on your computer.
 

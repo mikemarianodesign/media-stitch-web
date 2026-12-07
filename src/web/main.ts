@@ -14,6 +14,7 @@ import { layers, startLayers, toggleLayers } from './layers.ts'
 import { Media, clips } from './media.ts'
 import { cutOut } from './cutout.ts'
 import { critique } from './critique.ts'
+import { chooseIdea } from './ideas.ts'
 import { beatIn, listen } from './listen.ts'
 import { beatTime, heardOf, onBoard } from '../core/beat.ts'
 import { exportVideo, picture, screenshot } from './output.ts'
@@ -582,6 +583,23 @@ async function job(m: any) {
       await fetch(`/api/result/${m.id}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body })
       return
     }
+    if (m.kind === 'ideas') {
+      // Drawn in turn with everything else, but thought about for as long as it takes.
+      const drawn = queue.then(async () => {
+        const out = []
+        for (const i of m.ideas) {
+          const b = (m.doc as Doc).boards.find(b => b.id === i.board)!
+          await haveAll([b])
+          out.push({ ...i, picture: (await screenshot(renderer, media, b, [0], 720)).images[0]! })
+        }
+        return out
+      })
+      queue = drawn.catch(() => {})
+      const ideas = await drawn
+      finishTyping(); pause()
+      await post(`/api/result/${m.id}`, await chooseIdea(ideas, m.best))
+      return
+    }
     const b = (m.doc as Doc).boards.find(b => b.id === m.board)!
     await haveAll([b])
     if (m.kind === 'screenshot') {
@@ -625,7 +643,7 @@ events.onmessage = e => {
     toast(m.text, m.stay)
   } else if (m.type === 'job') {
     // This one draws nothing, and may have a download to wait for.
-    if (m.kind === 'cutout') job(m)
+    if (m.kind === 'cutout' || m.kind === 'ideas') job(m)
     else queue = queue.then(() => job(m))
   }
 }

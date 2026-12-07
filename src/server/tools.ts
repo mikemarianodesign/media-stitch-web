@@ -211,7 +211,14 @@ fill and background are a hex colour or {colors:[...], stops?, angle (0 right, 9
 
   tool('remove_background', 'Cut what a photo is of out of it, with no green screen needed. Pictures only. The first ever takes a few minutes, to download what does it, and may reply with a job id. set cutoutOn: false puts the background back.', { layer: z.string() }, async a => { doc(); return [report(await page.wait(page.cutout(a.layer), 45))] })
 
-  tool('job_status', 'Wait for an export, or for a background to be removed.', { job: z.string() }, async a => [report(await page.wait(a.job, 45))])
+  tool('show_ideas', 'Show the person two to four ideas side by side in the browser, each with the opening frame of one of the open file\'s boards, for them to choose one, or ask for others. Make the boards first. It replies with a job id until they have; job_status waits. After two waits, tell them in chat that the ideas are in the browser, and stop until they answer.',
+    { ideas: z.array(z.object({ name: z.string().max(60), about: z.string().max(300).describe('Two plain sentences: what happens, and why someone keeps watching.'), board: z.union([z.string(), z.number()]).describe('Its board: id, name or index.') })).min(2).max(4), best: z.string().optional().describe('The name of the one you would make.') }, async a => {
+      const ideas = a.ideas.map((i: any) => ({ ...i, board: board(doc(), i.board).id }))
+      if (new Set(ideas.map((i: any) => i.name)).size < ideas.length) throw new Error('Give each idea a name of its own')
+      return [report(await page.wait(page.ideas(doc(), ideas, a.best), 45))]
+    })
+
+  tool('job_status', 'Wait for an export, for a background to be removed, or for an idea to be chosen.', { job: z.string() }, async a => [report(await page.wait(a.job, 45))])
 
   tool('critique', 'Watch a finished video and get contact, phone-size, cut and fast-move sheets, with what can be measured: empty frames, still stretches, the end hold, loudness. Any video on this computer, so also a way to look through footage. Then score it as guide topic critique says. With from and to, or times, it only shows you those moments closely.',
     { path: z.string().optional().describe('Absolute path. Default: the open file\'s newest export.'), hits: z.array(z.union([z.number(), z.string()])).max(40).optional().describe('Seconds, or beats of the open file as "b8", that should have a sound.'),

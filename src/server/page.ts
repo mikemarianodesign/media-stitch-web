@@ -123,6 +123,18 @@ export class Page {
     return job.id
   }
 
+  /** Show some ideas, and hear which the person wants. */
+  ideas(doc: Doc, ideas: { name: string; about: string; board: string }[], best?: string): string {
+    const job: Job = { id: newID(), done: Promise.resolve() }
+    job.done = this.ask({ kind: 'ideas', doc, ideas, best }, 3600).then(a => {
+      job.said = a.chosen !== undefined ? `They chose "${a.chosen}". Build that one.`
+        : a.instead !== undefined ? `None of these. ${a.instead ? `They said: "${a.instead}". ` : ''}Show three different ones.`
+        : 'They put off choosing. Ask them in chat, and do not build anything yet.'
+    }).catch(e => { job.error = e.message })
+    this.jobs.set(job.id, job)
+    return job.id
+  }
+
   async wait(id: string, seconds: number): Promise<Job> {
     const job = this.jobs.get(id)
     if (!job) throw new Error(`No job ${id}`)

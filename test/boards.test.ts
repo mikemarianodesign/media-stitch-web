@@ -30,3 +30,8 @@ test('nowhere to go is refused', () => {
 test('boards change places', () => {
   assert.deepEqual(applyEdits(two(), [{ op: 'board', board: 'B', index: 0 }]).doc.boards.map(b => b.name)[0], 'B')
 })
+
+test('something put in a frame goes to the board the frame is on', () => {
+  const r = applyEdits(newDoc('t', '9:16'), [{ op: 'addBoard', name: 'Two' }, { op: 'add', type: 'frame', board: 'Two', props: { name: 'f' } }, { op: 'add', type: 'text', in: 'f' }])
+  assert.equal(r.doc.boards[1]!.layers.length, 2)
+})
