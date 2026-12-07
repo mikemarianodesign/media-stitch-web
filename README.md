@@ -213,6 +213,7 @@ That last one works on any short video you have, even if it was made somewhere e
 | Key | |
 |---|---|
 | Space | Tap to play or pause; hold and drag to pan |
+| L | Loop: play over and over, or just once |
 | , and . | Back or forward a frame |
 | T, R, O | Add text, a rectangle, an ellipse |
 | Arrows | Nudge; with ⇧, by 10 |

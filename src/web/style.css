@@ -57,7 +57,7 @@ body.nofile #stage > * { visibility: hidden } body.nofile :is(#undo, #redo, #exp
 #words { width: 100%; outline: none; white-space: pre-wrap; overflow-wrap: break-word; caret-color: var(--accent); user-select: text }
 
 #timeline { background: var(--panel); border-top: 1px solid var(--line); overflow: auto; position: relative }
-#transport { position: sticky; top: 0; z-index: 3; height: 44px } #transport svg { width: 24px; height: 24px } #record { margin-left: 6px; padding: 0 10px 0 7px; height: 28px } #record svg { width: 18px; height: 18px }
+#transport { position: sticky; top: 0; z-index: 3; height: 44px } #transport svg { width: 24px; height: 24px } #loop svg { width: 18px; height: 18px } #record { margin-left: 6px; padding: 0 10px 0 7px; height: 28px } #record svg { width: 18px; height: 18px }
 #record[aria-pressed=true] { background: #d5483f; color: #fff }
 #clock { font-variant-numeric: tabular-nums; color: var(--dim); margin-left: 10px }
 #ruler { height: 22px; margin: 0 14px 4px var(--name); position: sticky; top: 44px; z-index: 2; background: var(--panel); box-shadow: -14px 0 0 var(--panel), 14px 0 0 var(--panel), 0 4px 0 var(--panel); cursor: ew-resize; touch-action: none; border-bottom: 1px solid var(--line); user-select: none }

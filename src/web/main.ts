@@ -128,6 +128,13 @@ let run = 0
 let audio: AudioContext | null = null
 let nodes: AudioBufferSourceNode[] = []
 
+let loop = localStorage.getItem('loop') === 'on'
+function setLoop(on: boolean) {
+  loop = on
+  localStorage.setItem('loop', on ? 'on' : 'off')
+  $('loop').ariaPressed = String(on)
+}
+
 async function play() {
   const b = board(); if (!b || app.playing) return
   app.playing = true
@@ -142,11 +149,23 @@ async function play() {
   nodes = await media.schedule(audio, b, app.time, () => audio!.currentTime + 0.05)
   if (mine !== run) { for (const n of nodes) n.stop(); return }
   const t0 = audio.currentTime + 0.05 - app.time
+  // Ready before the end, so that going round does not show a clip's last frame first.
+  const opening = media.framesAt(b, 0, 1280).catch(() => null)
   for (const l of clips(b)) pump(b, l.id, mine)
   const tick = () => {
     if (mine !== run) return
     const t = audio!.currentTime - t0
-    if (t >= b.duration) { pause(); seek(0); return }
+    if (t >= b.duration) {
+      if (!loop) { pause(); seek(0); return }
+      opening.then(f => {
+        if (mine !== run) return
+        halt()
+        app.time = 0
+        if (f) frames = f
+        play()
+      })
+      return
+    }
     app.time = Math.max(t, 0)
     draw()
     requestAnimationFrame(tick)
@@ -172,11 +191,14 @@ async function pump(b: Board, id: string, mine: number) {
     if (f.timestamp + f.duration >= sourceTime(l, app.time) - 0.1 && isVisible(l, b, app.time)) frames.set(id, f.canvas)
   }
 }
-function pause() {
-  if (!app.playing) return
+function halt() {
   app.playing = false; run++
   for (const n of nodes) { try { n.stop() } catch { /* not started */ } }
   nodes = []
+}
+function pause() {
+  if (!app.playing) return
+  halt()
   setIcon($('play'), 'play_arrow')
   seek(app.time)
 }
@@ -422,6 +444,8 @@ actions.remove = () => {
 
 $('start').onclick = () => { pause(); seek(0) }
 $('play').onclick = () => (app.playing ? pause() : play())
+$('loop').onclick = () => setLoop(!loop)
+setLoop(loop)
 $('record').onclick = () => { app.recording = !app.recording; changed() }
 $('undo').onclick = () => post('/api/undo')
 $('redo').onclick = () => post('/api/redo')
@@ -472,6 +496,7 @@ addEventListener('keydown', e => {
   if (key === 'delete' || key === 'backspace') return run(actions.remove)
   if ((key === 'escape' || key === 'enter') && app.cropping) return run(crop)
   if (key === 'c' && !e.repeat) return run(crop)
+  if (key === 'l' && !e.repeat) return run(() => setLoop(!loop))
   if (key === 's' && !e.repeat) return run(() => cut('split'))
   if (key === 'f' && !e.repeat) return run(() => cut('freeze'))
   if (key === 'escape') return run(() => select([]))
