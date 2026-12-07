@@ -4,9 +4,9 @@ A still device on a flat gradient with hard cuts looks unfinished. Build these i
 
 ## Layout
 
-- Apps cover the top 12% and bottom 20% of a 9:16 post. Keep words out of both, and 80 points in from the sides.
-- Headlines 90 to 150 points, nothing under 40.
-- Leave 90 points clear between the words and whatever is under them, at its LARGEST after any push-in. A headline block ending near y 345 and a phone starting at y 440 or lower works.
+- Apps cover the top 12% and bottom 20% of a 9:16 post. Keep words out of both (so from y 230 to y 1536), and 80 points in from the sides.
+- Headlines 90 to 150 points, nothing under 40. Do not put every one in the same place.
+- Leave 90 points clear between the words and whatever is under them, at its LARGEST after any push-in. One line from y 240 and a phone from y 480 works; two lines, from y 600.
 - A phone screen is a video with cornerRadius about 60, in a dark frame with a cornerRadius about 72 and 12 points bigger all round. Animate the frame.
 - No giant words behind the device.
 - Over footage, words need a scrim: a tall rectangle with a gradient of several stops, dark to "#00000000". A short fade reads as a hard edge.
@@ -21,6 +21,8 @@ A still device on a flat gradient with hard cuts looks unfinished. Build these i
 
 - In: blur 18 to 0, scale 1.18 to 1, opacity 0 to 1 over 0.32 s, easing overshoot. Out: blur 0 to 14 and opacity to 0 over 0.2 s.
 - The HOOK headline is the exception: whole and sharp on frame 0, with only a small settle (scale 1.08 to 1).
+- So is every headline on a HARD CUT: there on the cut's first frame, with scale 1.16 to 1 and no fade. Fading in from the cut leaves frames with no words.
+- Two headlines are never readable at once. Crossfading scenes does that, so cut, slide or whip instead.
 - Small lines: revealStyle "rise" by word. Kickers above a headline: "typewriter".
 
 ## Footage
@@ -30,6 +32,9 @@ A still device on a flat gradient with hard cuts looks unfinished. Build these i
 - Back-to-back clips share a time: one's end is the next one's start, since end is exclusive.
 - Punch in: set anchor to the point that matters, then key scale 1 to 1.25 with snap. Or key crop, a push that leaves the frame where it is.
 - A hit: scale 0.94 to 1 with overshoot, plus three rotation keys over 0.3 s for a shake.
+- Show the interesting part, not the whole phone, when the part that matters would be small. Put the video in a frame, bigger than the frame so the app's buttons fall outside it, or set crop. Read the colour at the footage's edges with get_screenshot's colors and make the scene's fill that, and fade the join with a frame whose mask is on and whose fill is a gradient to transparent.
+- Show only what the words say. If it says snow, snow must be plain to see.
+- Leave out people's private details: names, places, dates, results.
 - Hold a moment with freeze.
 - A label must be true for every frame it is on. Check the first and last frame of each.
 
@@ -37,6 +42,8 @@ A still device on a flat gradient with hard cuts looks unfinished. Build these i
 
 - Nothing is ever quite still: rotation plus or minus 1.4 degrees every 4 s, or a 2 to 4% push-in.
 - A whip. Out: center -1100 in x, rotation -9, blur 0 to 22, over 0.33 s. In: from +820 with blur 20, over 0.36 s, easing ease, starting 0.1 s BEFORE the other finishes. Any later, or with overshoot, and a few frames are empty.
+- With any rotation, go further than the board's width (-1400, easeIn) or a corner stays in sight.
+- To change a colour ON a beat, keyframe the fill at each beat with easing hold: a held key keeps its value until the next key, then jumps. Two ordinary keys a frame apart show a muddy blend.
 - The layer on its way out goes in FRONT, or the new backdrop hides it on the cut.
 
 ## Scenes

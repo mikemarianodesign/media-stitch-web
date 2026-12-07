@@ -33,6 +33,7 @@
 - The agent makes layers, animates them, and looks at screenshots of its work
 - A built-in guide to pacing, motion and layout, which you can edit
 - Critiques any finished video: readability, pacing, transitions, empty frames, loudness
+- Makes its own music and sound effects, free to use
 - Evens out the sound of every MP4 to -14 LUFS, the usual level for social apps
 - Each change it makes is one undo step
 
@@ -193,6 +194,7 @@ That last one works on any short video you have, even if it was made somewhere e
 | **Add something** | Drop pictures, video or sound on the canvas, or press T for text, R for a rectangle, O for an ellipse |
 | **Move or resize it** | Drag it, or pull a handle. Use the round knob to rotate. |
 | **Change the words** | Double-click the text |
+| **Add music or a sound effect** | Press the music note, at the bottom of the canvas |
 | **Crop a picture or video** | Double-click it |
 | **Change when it appears** | Drag its bar in the timeline, or the bar's ends |
 | **Group things** | Select them and press ⌘G |

@@ -100,7 +100,7 @@ Each edit is one of:
 {op:"import", sound, props:{start, volume}} makes a sound and places it: ${Object.entries(EFFECTS).map(([k, v]) => `${k} (${v})`).join('; ')}; or music, with style? ${Object.entries(MUSIC).map(([k, v]) => `${k} (${v.about}; ${v.bpm} bpm)`).join(', ')}, bpm?, length? (default the board's), drop? (when the beat comes in, in seconds; default after one bar). A beat is 60 / bpm seconds, counted from the drop.
 {op:"set", layer, props}
 {op:"animate", layer, at, duration, from, to, easing}
-{op:"keyframe", layer, time, props, easing?, out?}
+{op:"keyframe", layer, time, props, easing?, out? (how it leaves, if not as it arrives)}
 {op:"clearKeyframes", layer, props?:[names]}  {op:"moveKey", layer, time, to}  {op:"deleteKey", layer, time}
 {op:"split", layer, time} cuts in two  {op:"freeze", layer, time, duration} holds a frame of a video, then carries on
 {op:"shift", layer, by} moves a layer and its keys in time  {op:"duplicate", layer, to?: board} copies it, to another board if you say  {op:"toBoard", layers:[...], to: board, by?:[x, y]} moves layers to another board

@@ -8,7 +8,7 @@ The video is made OF the product: its own logo, colours, fonts, pictures and rec
 
 - Look in the project first: its art, icons, fonts, store listing, brand colours, release notes. Never invent a screen. If there is no footage, ask for a recording or say how to make one.
 - Its own font first. If that is on Google Fonts, just use the name (find_fonts). If not, put the .ttf or .otf files in the fonts folder inside the workspace list_files reports, and ask the person to reload the page. Two typefaces at most: one for headlines, one for the rest.
-- Watch the footage before planning: critique on its path makes a contact sheet, and with from and to looks closely. Write down when each thing happens, to the tenth of a second.
+- Watch the footage before planning: critique on its path with footage: true makes a contact sheet, and with from and to looks closely. Write down when each thing happens, to the tenth of a second.
 
 ## 2. One idea
 
@@ -36,4 +36,8 @@ Read guide "motion" before building and "critique" after exporting. Compose each
 
 ## Sound
 
-Best first: the product's own music and effects; a track the person gives you; none. Ask; never use a song they have no rights to. Many people add sound where they post, so silent is a fair answer. Import WAV when there is a choice. volume is 0 to 1: music about 0.4 under effects at 0.8, and a short fade at the end. Export brings the whole to -14 LUFS, so only the balance is yours. There is nothing here to find a tempo: ask, or measure it with a tool of your own.
+Best first: the product's own music and effects; a track the person gives you; the music and effects made here (op import with sound). Never use a song they have no rights to. Many people add sound where they post, so if they say so, silent is right.
+
+With sound made here: pick the music's bpm and drop BEFORE the shot list, so that the first big cut lands on the drop and the rest on beats after it. Then put a whoosh on each whip, a hit on the payoff, a chime on the logo, and little else: five or six in 15 seconds. Music at volume 0.5, effects at 0.8. With other music, ask for its tempo or measure it with a tool of your own.
+
+volume is 0 to 1. Export brings the whole to -14 LUFS, so only the balance is yours. Import WAV when there is a choice, and fade the music at the end unless it was made here, which ends by itself.
