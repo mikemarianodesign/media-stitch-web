@@ -125,3 +125,25 @@ test('a crop outside the picture is refused', () => {
   assert.ok(!cut({ op: 'set', layer: 'v', props: { crop: [0.5, 0, 0.8, 1] } }).ok)
   assert.ok(cut({ op: 'set', layer: 'v', props: { crop: [0.2, 0, 0.8, 1] } }).ok)
 })
+test('what is there from the beginning does not stop the rest moving earlier', () => {
+  const made = applyEdits(newDoc('t', '9:16'), [{ op: 'add', type: 'frame', props: { name: 'f' } }, { op: 'add', type: 'rectangle', in: 'f', props: { name: 'r' } },
+    { op: 'animate', layer: 'f', at: 2, duration: 1, from: { opacity: 0 }, to: { opacity: 1 } }]).doc
+  const r = applyEdits(made, [{ op: 'shift', layer: 'f', by: -1 }])
+  assert.ok(r.outcomes[0]!.ok, r.outcomes[0]!.message)
+  assert.deepEqual(r.doc.boards[0]!.layers[0]!.keys.map(k => k.time), [1, 2])
+  assert.deepEqual(r.doc.boards[0]!.layers.map(l => l.start), [0, 0])
+  assert.match(applyEdits(made, [{ op: 'shift', layer: 'f', by: -5 }]).outcomes[0]!.message, /-2s, as far/)
+  assert.equal(applyEdits(made, [{ op: 'shift', layer: 'r', by: -1 }]).outcomes[0]!.ok, false)
+})
+test('a clip moved to before 0 has been playing for longer', () => {
+  const made = applyEdits(newDoc('t', '9:16'), [{ op: 'add', type: 'frame', props: { name: 'f', start: 2 } }, { op: 'import', in: 'f', props: { name: 'v', speed: 2 } }], [undefined, { file: '12345678-v.mp4', kind: 'video', width: 100, height: 100, duration: 9 }]).doc
+  const l = applyEdits(made, [{ op: 'shift', layer: 'f', by: -1 }]).doc.boards[0]!.layers[1]!
+  assert.deepEqual([l.start, l.trimStart], [0, 2])
+})
+test('files come in with the rest of a batch', () => {
+  const pic = { file: '12345678-cat.png', kind: 'image' as const, width: 400, height: 200, duration: 0 }
+  const r = applyEdits(newDoc('t', '9:16'), [{ op: 'import', path: '/x' }, { op: 'import', path: '/y' }, { op: 'set', layer: 'cat', props: { opacity: 0.5 } }, { op: 'import', path: '/z' }], [pic, 'No such file'])
+  assert.deepEqual(r.outcomes.map(o => o.ok), [true, false, true, false])
+  const l = r.doc.boards[0]!.layers[0]!
+  assert.deepEqual([l.name, l.media, l.opacity, l.mediaSize], ['cat', pic.file, 0.5, [400, 200]])
+})

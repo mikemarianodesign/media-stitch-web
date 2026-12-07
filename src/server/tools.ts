@@ -3,8 +3,8 @@ import { stat } from 'node:fs/promises'
 import { extname, isAbsolute, join } from 'node:path'
 import { z } from 'zod'
 import { CATEGORIES, GOOGLE, findFonts } from '../core/google.ts'
-import { applyEdits, board, describe, holder, insert, setProps } from '../core/edits.ts'
-import { newLayer, type Doc } from '../core/model.ts'
+import { applyEdits, board, describe, type Imported } from '../core/edits.ts'
+import type { Doc } from '../core/model.ts'
 import { FORMATS, type Page } from './page.ts'
 import type { Settings } from './settings.ts'
 import type { Store } from './store.ts'
@@ -19,19 +19,10 @@ export async function place(store: Store, page: Page, path: string, a: any) {
   const project = store.project
   const m = await store.importFile(path)
   if (store.project !== project) throw new Error('Another file was opened meanwhile')
-  const next = structuredClone(store.doc), b = board(next, a.board), l = newLayer(m.kind, b)
-  l.media = m.file
-  l.mediaSize = [m.width, m.height]
-  l.mediaDuration = m.duration
-  l.name = m.file.slice(9).replace(/\.[^.]+$/, '')
-  const k = Math.min(b.width * 0.7 / (m.width || 1), b.height * 0.7 / (m.height || 1))
-  l.size = m.kind === 'audio' ? [0, 0] : [m.width * k, m.height * k]
-  // In a frame a picture covers it, which is what a frame around a picture is for.
-  const f = holder(b, a.in)
-  if (f && m.kind !== 'audio') { if (!f.layout) l.size = [...f.size]; l.center = [f.size[0] / 2, f.size[1] / 2] }
-  setProps(l, a.props ?? {}, 0)
-  insert(b, l, a)
-  await store.change(next)
+  const r = applyEdits(store.doc, [{ ...a, op: 'import' }], [m]), id = r.outcomes[0]!.id
+  if (!id) throw new Error(r.outcomes[0]!.message.replace('0: import refused: ', ''))
+  const l = r.doc.boards.flatMap(b => b.layers).find(l => l.id === id)!
+  await store.change(r.doc)
   page.show(`Added ${l.name}`)
   return { l, m }
 }
@@ -94,6 +85,7 @@ export function tools(store: Store, page: Page, settings: Settings): McpServer {
   tool('apply_edits', `Edit the open file. One call is one undo step; a bad edit is refused with a reason and the rest go on.
 Each edit is one of:
 {op:"add", type:"text"|"rectangle"|"ellipse"|"frame", board?, in?: frame, under?, to?:"back", props}
+{op:"import", path (absolute) or media (already in this file), board?, in?, under?, to?:"back", props} brings in a picture, video or sound and places it. Bring in everything in one call and give each a name in props.
 {op:"set", layer, props}
 {op:"animate", layer, at, duration, from, to, easing}
 {op:"keyframe", layer, time, props, easing?, out?}
@@ -109,13 +101,22 @@ Other props: name, hidden, locked (the person cannot pick it up on the canvas; l
 Frame props: clip (default true), mask (contents show only where the fill is opaque, so a gradient to a transparent colour fades a picture out), layout {flow:"row"|"column", gap, padding:[sides, top and bottom], align and justify: start|center|end (justify also between), hug: both|width|height|none} or null. In a layout a child may set fillWidth, fillHeight.
 fill and background are a hex colour or {colors:[...], stops?, angle (0 right, 90 down), kind:"linear"|"radial"}.`,
     { edits: z.array(z.record(z.string(), z.any())) }, async a => {
-      const r = applyEdits(doc(), a.edits)
+      const before = doc(), project = store.project, files: (Imported | string)[] = [], seen = new Map<string, Imported | string>()
+      for (const [i, e] of a.edits.entries()) if (e.op === 'import') {
+        let path = ''
+        try { path = held(before, e) } catch (x) { files[i] = (x as Error).message; continue }
+        files[i] = seen.get(path) ?? await store.importFile(path).catch((x: Error) => x.message)
+        seen.set(path, files[i]!)
+      }
+      // Copying files takes a while, and the person may have moved on.
+      if (store.project !== project) throw new Error('Another file was opened meanwhile')
+      const r = applyEdits(doc(), a.edits, files)
       const done = r.outcomes.filter(o => o.ok).length
       if (done) { await store.change(r.doc); page.show(`${done} edit${done === 1 ? '' : 's'} made`) }
       return [text(r.outcomes.map(o => o.message).join('\n'))]
     })
 
-  tool('import_media', 'Copy an image, video or audio file into the open file and place it as a layer. Give path, or media to place something the file already holds. props are as in apply_edits; with no frame it is fitted to 70% of the board.',
+  tool('import_media', 'Copy one image, video or audio file into the open file and place it as a layer; for several, apply_edits with op import. Give path, or media to place something the file already holds. props are as in apply_edits; with no frame it is fitted to 70% of the board.',
     { path: z.string().optional().describe('Absolute path on this computer.'), media: z.string().optional().describe('The media filename or layer name get_document reports.'), board: boardRef, in: z.string().optional().describe('A frame to put it in. It covers the frame unless props say otherwise.'), under: z.string().optional(), to: z.literal('back').optional(), props: z.record(z.string(), z.any()).optional() }, async a => {
       const { l, m } = await place(store, page, held(doc(), a), a)
       return [text({ layer: l.id, name: l.name, kind: m.kind, natural: [m.width, m.height], duration: m.duration })]

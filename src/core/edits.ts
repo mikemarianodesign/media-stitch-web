@@ -13,14 +13,18 @@ const refuse = (why: string): never => { throw new Refusal(why) }
 const MAX_EDITS = 500
 const EASINGS: readonly Easing[] = ['linear', 'ease', 'snap', 'overshoot', 'bounce', 'elastic', 'hold']
 
-export function applyEdits(doc: Doc, edits: any[]): { doc: Doc; outcomes: Outcome[] } {
+/** A file the server has copied in. */
+export interface Imported { file: string; kind: 'image' | 'video' | 'audio'; width: number; height: number; duration: number }
+
+/** `files`: for each import, by its place in the batch, what came in or why it could not. */
+export function applyEdits(doc: Doc, edits: any[], files: (Imported | string | undefined)[] = []): { doc: Doc; outcomes: Outcome[] } {
   let current = doc
   const outcomes: Outcome[] = []
   edits.slice(0, MAX_EDITS).forEach((e, i) => {
     // Each edit works on a copy, so one that fails half way leaves nothing behind.
     const copy = structuredClone(current)
     try {
-      const r = perform(copy, e ?? {})
+      const r = perform(copy, e ?? {}, files[i])
       copy.boards.forEach(tidy)
       current = copy
       outcomes.push({ ok: true, message: `${i}: ${e.op} ${r.message}`, id: r.id, ids: r.ids })
@@ -33,11 +37,11 @@ export function applyEdits(doc: Doc, edits: any[]): { doc: Doc; outcomes: Outcom
   return { doc: current, outcomes }
 }
 
-function perform(doc: Doc, e: any): { message: string; id?: string; ids?: string[] } {
+function perform(doc: Doc, e: any, file?: Imported | string): { message: string; id?: string; ids?: string[] } {
   switch (e.op) {
     case 'add': {
       const b = board(doc, e.board)
-      if (!['text', 'rectangle', 'ellipse', 'frame'].includes(e.type)) refuse('type is text, rectangle, ellipse or frame; files go through import_media')
+      if (!['text', 'rectangle', 'ellipse', 'frame'].includes(e.type)) refuse('type is text, rectangle, ellipse or frame; for a file, op import')
       const l = newLayer(e.type as LayerType, b), f = holder(b, e.in)
       if (f) l.center = [f.size[0] / 2, f.size[1] / 2]
       // In a layout, words are as big as they are unless told otherwise.
@@ -46,6 +50,24 @@ function perform(doc: Doc, e: any): { message: string; id?: string; ids?: string
       if (e.type === 'text' && !e.props?.name) l.name = l.text.slice(0, 40)
       insert(b, l, e)
       return { message: `${e.type} ${l.id}`, id: l.id }
+    }
+    case 'import': {
+      // The server has already copied the file in; only it can say what the file is.
+      if (!file) refuse('files come in through import_media, or apply_edits from an agent')
+      if (typeof file === 'string') return refuse(file)
+      const b = board(doc, e.board), l = newLayer(file!.kind, b), { width, height } = file!
+      l.media = file!.file
+      l.mediaSize = [width, height]
+      l.mediaDuration = file!.duration
+      l.name = l.media.slice(9).replace(/\.[^.]+$/, '')
+      const k = Math.min(b.width * 0.7 / (width || 1), b.height * 0.7 / (height || 1))
+      l.size = l.type === 'audio' ? [0, 0] : [width * k, height * k]
+      // In a frame a picture covers it, which is what a frame around a picture is for.
+      const f = holder(b, e.in)
+      if (f && l.type !== 'audio') { if (!f.layout) l.size = [...f.size]; l.center = [f.size[0] / 2, f.size[1] / 2] }
+      setProps(l, e.props ?? {}, 0)
+      insert(b, l, e)
+      return { message: `${l.type} ${l.id} "${l.name}"${width ? ` ${width}x${height}` : ''}${file!.duration ? ` ${Math.round(file!.duration * 100) / 100}s` : ''}`, id: l.id }
     }
     case 'set': {
       const { l } = layer(doc, e)
@@ -204,14 +226,19 @@ function perform(doc: Doc, e: any): { message: string; id?: string; ids?: string
     case 'shift': {
       // The whole thing happens earlier or later: its keys go with it.
       const { b, l } = layer(doc, e)
-      const all = subtree(b, l), first = Math.min(...all.flatMap(l => [l.start, ...l.keys.map(k => k.time)]))
-      const by = quantize(clamp(num(e.by, 'by'), -first, Math.max(b.duration - 1 / 30 - l.start, 0)))
-      for (const l of all) {
-        l.start = quantize(l.start + by)
-        if (l.end !== null) l.end = quantize(l.end + by)
-        for (const k of l.keys) k.time = quantize(k.time + by)
+      const all = subtree(b, l), clip = (x: Layer) => x.type === 'video' || x.type === 'audio', wanted = num(e.by, 'by')
+      // What is simply there from the beginning does not hold the rest back: it goes on being there from the beginning.
+      const first = Math.min(...all.flatMap(x => [...x.keys.map(k => k.time), ...(x.start > 0 || (x === l && clip(x)) ? [x.start] : x.end === null ? [] : [x.end - 1 / FPS])]))
+      const by = quantize(clamp(wanted, Number.isFinite(first) ? -Math.max(first, 0) : 0, Math.max(b.duration - 1 / FPS - l.start, 0)))
+      if (!by && quantize(wanted)) refuse(wanted < 0 ? 'it, or something in it, already begins at 0' : 'it already begins at the end of the board')
+      for (const x of all) {
+        // A clip already playing at 0 has been playing for longer.
+        if (clip(x) && x.start + by < 0) x.trimStart += -(x.start + by) * x.speed
+        x.start = quantize(Math.max(x.start + by, 0))
+        if (x.end !== null) x.end = quantize(x.end + by)
+        for (const k of x.keys) k.time = quantize(k.time + by)
       }
-      return { message: `${l.id} by ${by}s`, id: l.id }
+      return { message: `${l.id} by ${by}s${by === quantize(wanted) ? '' : ', as far as it goes'}`, id: l.id }
     }
     case 'moveKey': {
       const { l } = layer(doc, e)
@@ -284,7 +311,7 @@ function perform(doc: Doc, e: any): { message: string; id?: string; ids?: string
       return { message: b.name }
     }
   }
-  return refuse('unknown op; one of add, set, keyframe, animate, clearKeyframes, moveKey, deleteKey, easeKey, split, freeze, shift, duplicate, delete, order, place, toBoard, frame, unframe, board, addBoard, duplicateBoard, deleteBoard')
+  return refuse('unknown op; one of add, import, set, keyframe, animate, clearKeyframes, moveKey, deleteKey, easeKey, split, freeze, shift, duplicate, delete, order, place, toBoard, frame, unframe, board, addBoard, duplicateBoard, deleteBoard')
 }
 
 /** `under` a layer, `to: "back"`, or on top. */

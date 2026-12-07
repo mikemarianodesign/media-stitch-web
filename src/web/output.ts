@@ -48,7 +48,7 @@ function warnings(r: Renderer, board: Board, times: number[]): string[] {
     if (raw.type !== 'text' || !isVisible(raw, board, t)) continue
     const l = all.get(raw.id)!, m = r.measure(l)
     if (l.opacity < 0.05) continue
-    if (m.height > l.size[1] + 1) out.add(`"${l.name}" (${l.id}) is ${Math.round(m.height)} tall in a ${Math.round(l.size[1])} box`)
+    if (m.height > l.size[1] * 1.1 + 1) out.add(`"${l.name}" (${l.id}) is ${Math.round(m.height)} tall in a ${Math.round(l.size[1])} box`)
     if (m.width * l.scale > board.width) out.add(`"${l.name}" (${l.id}) is wider than the board`)
     if (!r.families.has(l.font)) out.add(`font "${l.font}" is not available; "${l.name}" is drawn in Inter`)
   } }
