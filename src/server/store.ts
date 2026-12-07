@@ -285,12 +285,16 @@ export class Store {
     return found[0] ? join(dir, found[0].name) : null
   }
 
-  async writeExport(project: string, name: string, data: Uint8Array, format = 'mp4') {
+  /** `keep`: never over one already there. */
+  async writeExport(project: string, name: string, data: Uint8Array, format = 'mp4', keep = false) {
     const dir = join(this.dir(project), 'exports')
     await mkdir(dir, { recursive: true })
-    const path = join(dir, name.replace(/[/\\\0]/g, '-') + '.' + format)
-    await writeFile(path, data)
-    return path
+    const stem = join(dir, name.replace(/[/\\\0]/g, '-'))
+    for (let n = 1; ; n++) {
+      const path = `${stem}${n > 1 ? ` (${n})` : ''}.${format}`
+      try { await writeFile(path, data, { flag: keep ? 'wx' : 'w' }) } catch (e) { if (keep && (e as NodeJS.ErrnoException).code === 'EEXIST') continue; throw e }
+      return path
+    }
   }
 }
 

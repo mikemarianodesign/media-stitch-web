@@ -82,6 +82,17 @@ function perform(doc: Doc, e: any, file?: Imported | string): { message: string;
       insert(b, l, e)
       return { message: `${l.type} ${l.id} "${l.name}"${width ? ` ${width}x${height}` : ''}${file!.duration ? ` ${Math.round(file!.duration * 100) / 100}s` : ''}`, id: l.id }
     }
+    case 'replace': {
+      // Another file in the same place, moving the same way.
+      const { l } = layer(doc, e)
+      if (!file) refuse('path or media')
+      if (typeof file === 'string') return refuse(file)
+      if (l.type !== file!.kind) refuse(`${l.name} is ${l.type}, and that file is ${file!.kind}`)
+      Object.assign(l, { media: file!.file, mediaSize: [file!.width, file!.height], mediaDuration: file!.duration, trimStart: 0, freezeAt: null, cutout: null, cutoutOn: false, crop: [0, 0, 1, 1] })
+      for (const k of l.keys) delete k.values.crop
+      l.keys = l.keys.filter(k => Object.keys(k.values).length)
+      return { message: `${l.id} with ${file!.file.slice(9)}`, id: l.id }
+    }
     case 'set': {
       const { l } = layer(doc, e)
       if (!Object.keys(e.props ?? {}).length) refuse('no props')
@@ -109,7 +120,7 @@ function perform(doc: Doc, e: any, file?: Imported | string): { message: string;
       const { a, b } = easing(e.easing ?? 'ease'), held = heldNote(on, l, from, at)
       setKey(l, at, from, { out: b })
       setKey(l, end, to, { in: a })
-      return { message: `${l.id} ${Object.keys({ ...e.from, ...e.to }).join(', ')} ${secs(at)}s to ${secs(end)}s${[at, end].some(t => Math.abs(quantize(t) - t) > 0.005) ? ', on the nearest frames' : ''}${held}`, id: l.id }
+      return { message: `${l.id} ${Object.keys({ ...e.from, ...e.to }).join(', ')} ${secs(at)}s to ${secs(end)}s${held}`, id: l.id }
     }
     case 'clearKeyframes': {
       const { l } = layer(doc, e)
@@ -206,6 +217,13 @@ function perform(doc: Doc, e: any, file?: Imported | string): { message: string;
       if (e.to !== undefined) {
         const to = board(doc, e.to)
         if (to !== b) { reparent(b, copy, null, 0); paste(to, all); return { message: `${copy.id} on ${to.name}`, id: copy.id } }
+      }
+      if (e.props) {
+        // Where it is told to be, or where the first is.
+        copy.name = `${l.name} copy`
+        setProps(copy, e.props, 0)
+        b.layers.splice(b.layers.indexOf(l) + subtree(b, l).length, 0, ...all)
+        return { message: copy.id, id: copy.id }
       }
       copy.name = `${l.name} copy`
       const [x, y] = l.center
@@ -327,7 +345,7 @@ function perform(doc: Doc, e: any, file?: Imported | string): { message: string;
       return { message: b.name }
     }
   }
-  return refuse('unknown op; one of add, import, set, keyframe, animate, clearKeyframes, moveKey, deleteKey, easeKey, split, freeze, shift, duplicate, delete, order, place, toBoard, frame, unframe, board, addBoard, duplicateBoard, deleteBoard')
+  return refuse('unknown op; one of add, import, replace, set, keyframe, animate, clearKeyframes, moveKey, deleteKey, easeKey, split, freeze, shift, duplicate, delete, order, place, toBoard, frame, unframe, board, addBoard, duplicateBoard, deleteBoard')
 }
 
 /** `under` a layer, `to: "back"`, or on top. */
@@ -443,8 +461,11 @@ function findLayer(b: Board, ref: any): Layer | undefined {
   const byID = b.layers.find(l => l.id === ref)
   if (byID) return byID
   const named = b.layers.filter(l => l.name === ref)
-  if (named.length > 1) refuse(`${named.length} layers are called "${ref}"; use an id`)
-  return named[0]
+  if (named.length > 1) refuse(`${named.length} layers are called "${ref}": ${named.map(l => `${l.id}${l.parent ? ` in "${b.layers.find(f => f.id === l.parent)?.name}"` : ''}`).join(', ')}. Use an id, or "frame/name"`)
+  if (named.length || typeof ref !== 'string' || !ref.includes('/')) return named[0]
+  // "Card 2/Picture": the Picture somewhere in Card 2.
+  const i = ref.lastIndexOf('/'), frame = findLayer(b, ref.slice(0, i))
+  return frame && findLayer({ ...b, layers: subtree(b, frame).slice(1) }, ref.slice(i + 1))
 }
 function layer(doc: Doc, e: any): { b: Board; l: Layer } {
   for (const b of e.board === undefined ? doc.boards : [board(doc, e.board)]) {
@@ -535,7 +556,8 @@ function keyValues(l: Layer, props: any, t: number): Partial<Animatable> {
       case 'x': center = [num(v, k) + size[0] / 2, center[1]]; moved = true; break
       case 'y': center = [center[0], num(v, k) + size[1] / 2]; moved = true; break
       case 'size': size = nums(v, 2, k) as any; sized = true; break
-      case 'opacity': case 'volume': case 'reveal': case 'tintAmount': out[k] = clamp(num(v, k), 0, 1); break
+      case 'volume': out[k] = clamp(num(v, k), 0, 10); break
+      case 'opacity': case 'reveal': case 'tintAmount': out[k] = clamp(num(v, k), 0, 1); break
       case 'scale': out[k] = clamp(num(v, k), 0, 20); break
       case 'blur': case 'cornerRadius': out[k] = Math.max(num(v, k), 0); break
       case 'fontSize': out[k] = clamp(num(v, k), 4, 800); break

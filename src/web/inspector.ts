@@ -343,7 +343,7 @@ function layerPanel(chosen: Layer[]): HTMLElement[] {
   function sound(): HTMLElement[] {
     const mute = iconButton('volume_off', 'Mute', () => set({ muted: !first().muted }))
     refreshers.push(() => { mute.ariaPressed = String(first().muted) })
-    const level = pct('volume_up', 'Volume', 'volume')
+    const level = pct('volume_up', 'Volume', 'volume', 1000)
     level.append(mute)
     const find = document.createElement('button')
     find.className = 'wide'

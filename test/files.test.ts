@@ -132,3 +132,9 @@ test('settings survive a restart and ignore nonsense', async () => {
   assert.equal(typedFolder('~/Videos/'), join(homedir(), 'Videos'))
   assert.throws(() => typedFolder('Videos'))
 })
+test('a named export never replaces another', async () => {
+  const { s } = await make()
+  await s.create('A')
+  const paths = [await s.writeExport('A', 'v1', Buffer.from('x'), 'mp4', true), await s.writeExport('A', 'v1', Buffer.from('y'), 'mp4', true), await s.writeExport('A', 'v1', Buffer.from('z'))]
+  assert.deepEqual(paths.map(p => basename(p)), ['v1.mp4', 'v1 (2).mp4', 'v1.mp4'])
+})

@@ -93,7 +93,7 @@ export class Page {
     const at = format !== 'mp4' && o.time !== undefined && moves(board) ? ` ${time.toFixed(2)}s` : ''
     const name = o.name?.replace(new RegExp(`\\.${format}$`, 'i'), '') || (doc.boards.length > 1 ? `${doc.boards.indexOf(board) + 1} ${board.name}` : project) + at
     job.done = this.ask(format === 'mp4' ? { kind: 'export', doc, board: board.id, asMixed: !!o.asMixed } : { kind: 'picture', doc, board: board.id, format, time, scale: o.scale ?? 1 }, 3600)
-      .then(async data => { job.path = await this.store.writeExport(project, name, data, format); if (format === 'mp4') this.made.set(job.path, made(board)) })
+      .then(async data => { job.path = await this.store.writeExport(project, name, data, format, !!o.name); if (format === 'mp4') this.made.set(job.path, made(board)) })
       .catch(e => { job.error = e.message })
       .finally(() => { this.exporting.splice(this.exporting.indexOf(project), 1) })
     this.exporting.push(project)
