@@ -137,7 +137,8 @@ export function startEditing(pause: () => void, focus: (board: string, keep?: st
   stage.addEventListener('pointercancel', () => end(false))
   addEventListener('keydown', e => { if (e.key === 'Escape' && drag) { end(false); e.stopImmediatePropagation() } }, true)
   stage.addEventListener('dblclick', e => {
-    if ((e.target as Element).closest('#tools, #names')) return
+    // While typing, a double-click picks a word, as it does anywhere.
+    if ((e.target as Element).closest('#tools, #names, #editor')) return
     const b = board(), p = point(e), picked = pick(p), leaf = deepest(p)
     if (app.cropping) { app.cropping = null; changed(); return }
     // Into a frame, a step at a time; then whatever the thing itself does.
