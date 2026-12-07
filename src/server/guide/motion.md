@@ -7,7 +7,7 @@ A still device on a flat gradient with hard cuts looks unfinished. Build these i
 - Apps cover the top 12% and bottom 20% of a 9:16 post. Keep words out of both, and 80 points in from the sides.
 - Headlines 90 to 150 points, nothing under 40.
 - Leave 90 points clear between the words and whatever is under them, at its LARGEST after any push-in. A headline block ending near y 345 and a phone starting at y 440 or lower works.
-- A phone screen is a video with cornerRadius about 60, over a dark rounded rectangle 12 points bigger all round. There are no groups, so animate both with the same keys.
+- A phone screen is a video with cornerRadius about 60, in a dark frame with a cornerRadius about 72 and 12 points bigger all round. Animate the frame.
 - No giant words behind the device.
 - Over footage, words need a scrim: a tall rectangle with a gradient of several stops, dark to "#00000000". A short fade reads as a hard edge.
 

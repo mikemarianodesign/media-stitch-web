@@ -2,7 +2,9 @@
 // line per edit out. A bad edit is refused with a reason and the rest of the batch goes on.
 
 import { animated, quantize, resolve, setKey, valueAt } from './keyframes.ts'
-import { BLENDS, FPS, PRESETS, layerEnd, newID, sourceTime, newBoard, newLayer, type Animatable, type Board, type Doc, type Easing, type Fill, type Layer, type LayerType, type Prop, type Reveal } from './model.ts'
+import { reparent } from './frames.ts'
+import { bounds } from './geometry.ts'
+import { BLENDS, FPS, LAYOUT, PRESETS, ancestors, layerEnd, subtree, tidy, tops, type Layout, newID, sourceTime, newBoard, newLayer, type Animatable, type Board, type Doc, type Easing, type Fill, type Layer, type LayerType, type Prop, type Reveal } from './model.ts'
 
 export interface Outcome { ok: boolean; message: string; id?: string; ids?: string[] }
 class Refusal extends Error {}
@@ -19,6 +21,7 @@ export function applyEdits(doc: Doc, edits: any[]): { doc: Doc; outcomes: Outcom
     const copy = structuredClone(current)
     try {
       const r = perform(copy, e ?? {})
+      copy.boards.forEach(tidy)
       current = copy
       outcomes.push({ ok: true, message: `${i}: ${e.op} ${r.message}`, id: r.id, ids: r.ids })
     } catch (err) {
@@ -34,8 +37,11 @@ function perform(doc: Doc, e: any): { message: string; id?: string; ids?: string
   switch (e.op) {
     case 'add': {
       const b = board(doc, e.board)
-      if (!['text', 'rectangle', 'ellipse'].includes(e.type)) refuse('type is text, rectangle or ellipse; files go through import_media')
-      const l = newLayer(e.type as LayerType, b)
+      if (!['text', 'rectangle', 'ellipse', 'frame'].includes(e.type)) refuse('type is text, rectangle, ellipse or frame; files go through import_media')
+      const l = newLayer(e.type as LayerType, b), f = holder(b, e.in)
+      if (f) l.center = [f.size[0] / 2, f.size[1] / 2]
+      // In a layout, words are as big as they are unless told otherwise.
+      if (f?.layout && l.type === 'text' && !e.props?.frame && !e.props?.size) l.fit = 'width'
       setProps(l, e.props ?? {}, 0)
       if (e.type === 'text' && !e.props?.name) l.name = l.text.slice(0, 40)
       insert(b, l, e)
@@ -79,31 +85,85 @@ function perform(doc: Doc, e: any): { message: string; id?: string; ids?: string
     }
     case 'delete': {
       const { b, l } = layer(doc, e)
-      b.layers = b.layers.filter(x => x !== l)
+      const gone = subtree(b, l)
+      b.layers = b.layers.filter(x => !gone.includes(x))
       return { message: l.id }
     }
     case 'order': {
-      const { b, l } = layer(doc, e)
-      const from = b.layers.indexOf(l)
-      const to = ({ front: b.layers.length - 1, back: 0, forward: from + 1, backward: from - 1 } as any)[e.to] ?? e.index
+      // Among the layers beside it: a frame's contents move with it.
+      const { b, l } = layer(doc, e), beside = b.layers.filter(x => x.parent === l.parent)
+      const from = beside.indexOf(l)
+      const to = ({ front: beside.length - 1, back: 0, forward: from + 1, backward: from - 1 } as any)[e.to] ?? e.index
       if (!Number.isInteger(to)) refuse('to is front, back, forward or backward')
-      b.layers.splice(from, 1)
-      b.layers.splice(Math.max(to, 0), 0, l)
+      beside.splice(from, 1)
+      beside.splice(Math.max(to, 0), 0, l)
+      b.layers = [...b.layers.filter(x => x.parent !== l.parent), ...beside]
+      tidy(b)
       return { message: `${l.id} ${e.to ?? e.index}`, id: l.id }
+    }
+    case 'place': {
+      // Into a frame, out of one, or to a place among the layers of another: nothing moves on the board.
+      const found = list(e.layers ?? [e.layer]).map(ref => layer(doc, { layer: ref, board: e.board })), b = found[0]?.b ?? refuse('no layers')
+      const ls = tops(b, b.layers.filter(x => found.some(f => f.l === x))), by = e.before ?? e.after
+      const beside = by === undefined ? null : findLayer(b, by) ?? refuse(`no layer ${by}`)
+      if (!beside && e.in === undefined) refuse('in (a frame, or null for the board), before or after')
+      const parent = beside ? beside.parent : holder(b, e.in)?.id ?? null
+      for (const l of ls) {
+        if (l === beside) refuse('it cannot be beside itself')
+        if (subtree(b, l).some(x => x.id === parent)) refuse('a frame cannot go inside itself')
+      }
+      for (const l of ls) reparent(b, l, parent, num(e.time ?? 0, 'time'))
+      const rest = b.layers.filter(x => !ls.includes(x)), at = beside ? rest.indexOf(beside) + (e.after !== undefined ? 1 : 0) : rest.length
+      b.layers = [...rest.slice(0, at), ...ls, ...rest.slice(at)]
+      tidy(b)
+      return { message: ls.map(l => l.id).join(', '), id: ls[0]?.id }
+    }
+    case 'frame': {
+      // Put a frame around some layers.
+      const found = list(e.layers).map(ref => layer(doc, { layer: ref, board: e.board })), b = found[0]?.b ?? refuse('no layers')
+      const t = num(e.time ?? 0, 'time'), ls = tops(b, b.layers.filter(x => found.some(f => f.l === x) && x.type !== 'audio'))
+      if (!ls.length) refuse('nothing that can be in a frame')
+      const parent = ls.every(l => l.parent === ls[0]!.parent) ? ls[0]!.parent : null
+      const f = newLayer('frame', b), r = bounds(ls.map(l => {
+        const copy = structuredClone(l)
+        reparent({ ...b, layers: b.layers.map(x => x === l ? copy : x) }, copy, parent, t)
+        return resolve(copy, t)
+      }))
+      f.name = 'Group'
+      f.clip = false
+      f.parent = parent
+      f.size = [Math.max(r.x1 - r.x0, 1), Math.max(r.y1 - r.y0, 1)]
+      f.center = [(r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2]
+      setProps(f, e.props ?? {}, 0)
+      b.layers.splice(b.layers.indexOf(ls.at(-1)!), 0, f)
+      for (const l of ls) reparent(b, l, f.id, t)
+      tidy(b)
+      return { message: `${f.id} around ${ls.map(l => l.id).join(', ')}`, id: f.id }
+    }
+    case 'unframe': {
+      // Take a frame away and leave what was in it.
+      const { b, l } = layer(doc, e)
+      if (l.type !== 'frame') refuse('that is not a frame')
+      const ls = b.layers.filter(x => x.parent === l.id)
+      for (const x of ls) reparent(b, x, l.parent, num(e.time ?? 0, 'time'))
+      const rest = b.layers.filter(x => !ls.includes(x))
+      rest.splice(rest.indexOf(l), 1, ...ls)
+      b.layers = rest
+      tidy(b)
+      return { message: ls.map(x => x.id).join(', '), ids: ls.map(x => x.id) }
     }
     case 'duplicate': {
       const { b, l } = layer(doc, e)
-      const copy = structuredClone(l)
-      copy.id = newID()
+      const all = copies(subtree(b, l)), copy = all[0]!
       if (e.to !== undefined) {
         const to = board(doc, e.to)
-        if (to !== b) { paste(to, [copy]); return { message: `${copy.id} on ${to.name}`, id: copy.id } }
+        if (to !== b) { reparent(b, copy, null, 0); paste(to, all); return { message: `${copy.id} on ${to.name}`, id: copy.id } }
       }
       copy.name = `${l.name} copy`
       const [x, y] = l.center
       copy.center = [x + 40, y + 40]
       for (const k of copy.keys) if (k.values.center) k.values.center = [k.values.center[0] + 40, k.values.center[1] + 40]
-      b.layers.splice(b.layers.indexOf(l) + 1, 0, copy)
+      b.layers.splice(b.layers.indexOf(l) + all.length, 0, ...all)
       return { message: copy.id, id: copy.id }
     }
     case 'split': {
@@ -132,11 +192,13 @@ function perform(doc: Doc, e: any): { message: string; id?: string; ids?: string
     case 'shift': {
       // The whole thing happens earlier or later: its keys go with it.
       const { b, l } = layer(doc, e)
-      const first = Math.min(l.start, ...l.keys.map(k => k.time))
+      const all = subtree(b, l), first = Math.min(...all.flatMap(l => [l.start, ...l.keys.map(k => k.time)]))
       const by = quantize(clamp(num(e.by, 'by'), -first, Math.max(b.duration - 1 / 30 - l.start, 0)))
-      l.start = quantize(l.start + by)
-      if (l.end !== null) l.end = quantize(l.end + by)
-      for (const k of l.keys) k.time = quantize(k.time + by)
+      for (const l of all) {
+        l.start = quantize(l.start + by)
+        if (l.end !== null) l.end = quantize(l.end + by)
+        for (const k of l.keys) k.time = quantize(k.time + by)
+      }
       return { message: `${l.id} by ${by}s`, id: l.id }
     }
     case 'moveKey': {
@@ -179,7 +241,7 @@ function perform(doc: Doc, e: any): { message: string; id?: string; ids?: string
       return { message: `${b.name} ${b.id}`, id: b.id }
     }
     case 'paste': {
-      const b = board(doc, e.board), ls = list(e.layers).map(l => revive(l, b))
+      const b = board(doc, e.board), ls = reviveAll(e.layers, b)
       if (!ls.length) refuse('nothing to paste')
       paste(b, ls)
       return { message: ls.map(l => l.id).join(', '), ids: ls.map(l => l.id) }
@@ -190,7 +252,7 @@ function perform(doc: Doc, e: any): { message: string; id?: string; ids?: string
       b.height = Math.round(clamp(num(from.height, 'height'), 16, 4096))
       b.duration = quantize(clamp(num(from.duration, 'duration'), 0.1, 600))
       b.background = fill(from.background)
-      b.layers = list(from.layers).map(l => revive(l, b))
+      b.layers = reviveAll(from.layers, b)
       const name = str(e.name ?? from.name, 'name'), used = new Set(doc.boards.map(b => b.name)), stem = name.replace(/ \d+$/, '')
       b.name = name
       for (let n = 2; used.has(b.name); n++) b.name = `${stem} ${n}`
@@ -205,13 +267,15 @@ function perform(doc: Doc, e: any): { message: string; id?: string; ids?: string
       return { message: b.name }
     }
   }
-  return refuse('unknown op; one of add, set, keyframe, animate, clearKeyframes, moveKey, deleteKey, easeKey, split, freeze, shift, duplicate, delete, order, board, addBoard, duplicateBoard, deleteBoard')
+  return refuse('unknown op; one of add, set, keyframe, animate, clearKeyframes, moveKey, deleteKey, easeKey, split, freeze, shift, duplicate, delete, order, place, frame, unframe, board, addBoard, duplicateBoard, deleteBoard')
 }
 
 /** `under` a layer, `to: "back"`, or on top. */
 export function insert(b: Board, l: Layer, e: any) {
   let i = e.to === 'back' ? 0 : b.layers.length
-  if (e.under) i = b.layers.indexOf(findLayer(b, e.under) ?? refuse(`no layer ${e.under}`))
+  const under = e.under ? findLayer(b, e.under) ?? refuse(`no layer ${e.under}`) : null
+  l.parent = holder(b, e.in)?.id ?? under?.parent ?? null
+  if (under) i = b.layers.indexOf(under)
   b.layers.splice(i, 0, l)
 }
 
@@ -219,8 +283,8 @@ const list = (v: any): any[] => Array.isArray(v) && v.length <= 1000 ? v : refus
 
 /** A layer off the clipboard, which anything may have written: every value is checked as an edit's would be. */
 function revive(raw: any, b: Board): Layer {
-  const type = oneOf(raw?.type, ['text', 'rectangle', 'ellipse', 'image', 'video', 'audio'] as const, 'type')
-  const l = newLayer(type, b), { id, type: _, keys, media, mediaDuration, mediaSize, ...props } = raw
+  const type = oneOf(raw?.type, ['text', 'rectangle', 'ellipse', 'image', 'video', 'audio', 'frame'] as const, 'type')
+  const l = newLayer(type, b), { id, type: _, parent, keys, media, mediaDuration, mediaSize, ...props } = raw
   if (type === 'image' || type === 'video' || type === 'audio') {
     if (typeof media !== 'string' || !isMediaName(media)) refuse('media: a file name')
     l.media = media
@@ -235,13 +299,14 @@ export const isMediaName = (s: string) => /^[^/\\\0]+$/.test(s) && !s.startsWith
 
 /** On top, where they were; or beside, if that would hide them exactly behind what they are copies of. */
 function paste(b: Board, ls: Layer[]) {
+  const roots = ls.filter(l => !ls.some(x => x.id === l.parent))
   const move = (dx: number, dy: number) => {
-    for (const l of ls) {
+    for (const l of roots) {
       l.center = [l.center[0] + dx, l.center[1] + dy]
       for (const k of l.keys) if (k.values.center) k.values.center = [k.values.center[0] + dx, k.values.center[1] + dy]
     }
   }
-  const seen = ls.filter(l => l.type !== 'audio'), at = (l: Layer) => valueAt(l, 'center', l.start)
+  const seen = roots.filter(l => l.type !== 'audio'), at = (l: Layer) => valueAt(l, 'center', l.start)
   const on = ([x, y]: [number, number]) => x >= 0 && x <= b.width && y >= 0 && y <= b.height
   if (seen.length) {
     // A bigger board's corner may be nowhere on this one.
@@ -259,6 +324,22 @@ function paste(b: Board, ls: Layer[]) {
   b.layers.push(...ls)
 }
 
+/** A layer named as a frame. */
+export function holder(b: Board, ref: any): Layer | null {
+  if (ref === undefined || ref === null) return null
+  const f = findLayer(b, ref) ?? refuse(`no layer ${ref}`)
+  return f.type === 'frame' ? f : refuse(`${ref} is not a frame`)
+}
+/** New ids, with everything still inside what it was inside. */
+function copies(ls: Layer[]): Layer[] {
+  const ids = new Map(ls.map(l => [l.id, newID()]))
+  return ls.map(l => ({ ...structuredClone(l), id: ids.get(l.id)!, parent: l.parent === null ? null : ids.get(l.parent) ?? l.parent }))
+}
+function reviveAll(raw: any, b: Board): Layer[] {
+  const from = list(raw), ls = from.map(l => revive(l, b)), ids = new Map(from.map((l, i) => [l.id, ls[i]!.id]))
+  ls.forEach((l, i) => { l.parent = ids.get(from[i].parent) ?? null })
+  return ls
+}
 /** Two whole layers: each can be trimmed back over the cut. The first keeps its id. */
 function split(b: Board, l: Layer, t: number): Layer {
   const end = layerEnd(l, b)
@@ -279,7 +360,9 @@ function split(b: Board, l: Layer, t: number): Layer {
   }
   for (const half of [l, tail]) half.keys = half.keys.filter(k => Object.keys(k.values).length)
   l.end = t
-  b.layers.splice(b.layers.indexOf(l) + 1, 0, tail)
+  // A frame's contents show only while it does, so each half can have all of them.
+  const inside = copies(subtree(b, l).slice(1)).map(x => ({ ...x, parent: x.parent === l.id ? tail.id : x.parent }))
+  b.layers.splice(b.layers.indexOf(l) + subtree(b, l).length, 0, tail, ...inside)
   return tail
 }
 
@@ -330,6 +413,15 @@ function fill(v: any): Fill {
   if (v.kind !== undefined) g.kind = oneOf<'linear' | 'radial'>(v.kind, ['linear', 'radial'], 'kind')
   if (v.stops !== undefined) g.stops = nums(v.stops, g.colors.length, 'stops')
   return g
+}
+function layout(v: any): Layout {
+  for (const k of Object.keys(v)) if (!(k in LAYOUT)) refuse(`layout has no ${k}; it has ${Object.keys(LAYOUT).join(', ')}`)
+  const side = typeof v.padding === 'number' ? [v.padding, v.padding] : nums(v.padding, 2, 'padding [sides, top and bottom]')
+  const ends = ['start', 'center', 'end'] as const
+  return {
+    flow: oneOf(v.flow, ['row', 'column'], 'flow'), gap: num(v.gap, 'gap'), padding: side.map(n => Math.max(n, 0)) as [number, number],
+    align: oneOf(v.align, ends, 'align'), justify: oneOf(v.justify, [...ends, 'between'], 'justify'), hug: oneOf(v.hug, ['both', 'width', 'height', 'none'], 'hug'),
+  }
 }
 function preset(v: any): [number, number] { return PRESETS[v] ?? refuse(`preset: one of ${Object.keys(PRESETS).join(', ')}`) }
 
@@ -398,12 +490,14 @@ export function setProps(l: Layer, props: any, t: number) {
     if (KEYABLE.has(k)) continue
     switch (k) {
       case 'name': case 'text': case 'font': l[k] = str(v, k); break
-      case 'hidden': case 'locked': case 'muted': l[k] = bool(v, k); break
+      case 'hidden': case 'locked': case 'muted': case 'clip': case 'mask': case 'fillWidth': case 'fillHeight': l[k] = bool(v, k); break
       case 'weight': l.weight = clamp(num(v, k), 100, 900); break
       case 'lineHeight': case 'letterSpacing': l[k] = num(v, k); break
       case 'align': l.align = oneOf(v, ['left', 'center', 'right'], k); break
       case 'blend': l.blend = oneOf(v, BLENDS, k); break
       case 'sizing': l.sizing = oneOf(v, ['fill', 'fit'], k); break
+      case 'fit': l.fit = oneOf(v, ['box', 'width', 'height'], k); break
+      case 'layout': l.layout = v === null ? null : l.type === 'frame' ? layout({ ...LAYOUT, ...l.layout, ...v }) : refuse('layout is for frames'); break
       case 'revealStyle': l.revealStyle = v === null ? null : oneOf<Reveal>(v, ['fade', 'rise', 'blur', 'pop', 'typewriter'], k); break
       case 'revealUnit': l.revealUnit = oneOf(v, ['character', 'word', 'line'], k); break
       case 'anchor': l.anchor = nums(v, 2, k) as any; break
@@ -432,9 +526,13 @@ export function describe(doc: Doc) {
       id: b.id, name: b.name, size: [b.width, b.height], duration: b.duration, background: b.background,
       layers: b.layers.map(l => {
         const base: any = newLayer(l.type, b)
-        const { id, type, name, center: [cx, cy], size: [w, h], keys, ...rest } = l
+        const { id, type, name, parent, center: [cx, cy], size: [w, h], keys, ...rest } = l
         const out: any = { id, type, name }
-        if (type !== 'audio') out.frame = round([cx - w / 2, cy - h / 2, w, h])
+        const f = ancestors(b, l)[0]
+        if (f) out.in = f.id
+        // A layout decides where its contents go.
+        if (f?.layout) out.size = round([w, h])
+        else if (type !== 'audio') out.frame = round([cx - w / 2, cy - h / 2, w, h])
         for (const [k, v] of Object.entries(rest))
           if (JSON.stringify(v) !== JSON.stringify(base[k])) out[k] = round(v)
         if (keys.length) out.keyframes = keys.map(k => ({ time: round(k.time), ...Object.fromEntries(Object.entries(k.values).map(([p, v]) => [p, round(v)])), in: k.in, out: k.out }))

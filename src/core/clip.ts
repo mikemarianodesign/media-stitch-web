@@ -1,18 +1,26 @@
 // What can be on the clipboard, and what pasting keyframes means.
 
 import { animated, quantize, valueAt } from './keyframes.ts'
-import { layerEnd, type Board, type Keyframe, type Layer, type Prop } from './model.ts'
+import { reparent } from './frames.ts'
+import { layerEnd, subtree, tops, type Board, type Keyframe, type Layer, type Prop } from './model.ts'
+
+/** Some layers and all that is in them, as they are on the board at a moment. */
+export function lifted(b: Board, ls: Layer[], t: number): Layer[] {
+  const c = structuredClone(b), chosen = tops(c, c.layers.filter(x => ls.some(l => l.id === x.id)))
+  for (const l of chosen) reparent(c, l, null, t)
+  return chosen.flatMap(l => subtree(c, l))
+}
 
 export type Clip =
   | { kind: 'layers'; project: string; layers: Layer[] }
   | { kind: 'board'; project: string; board: Board }
   | { kind: 'key'; layer: string; key: Keyframe }
 
-const visual: Layer['type'][] = ['text', 'rectangle', 'ellipse', 'image', 'video']
+const visual: Layer['type'][] = ['text', 'rectangle', 'ellipse', 'image', 'video', 'frame']
 /** Which layers a property does anything on. */
 const ON: Partial<Record<Prop, Layer['type'][]>> = {
   fontSize: ['text'], textColor: ['text'], reveal: ['text'], crop: ['image', 'video'], volume: ['audio', 'video'],
-  fill: ['rectangle', 'ellipse'], cornerRadius: ['rectangle', 'image', 'video'],
+  fill: ['rectangle', 'ellipse', 'frame'], cornerRadius: ['rectangle', 'image', 'video', 'frame'],
 }
 const fits = (p: Prop, l: Layer) => (ON[p] ?? visual).includes(l.type)
 const only = (values: Keyframe['values'], l: Layer) => Object.fromEntries(Object.entries(values).filter(([p]) => fits(p as Prop, l)))

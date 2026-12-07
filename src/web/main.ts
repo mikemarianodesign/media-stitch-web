@@ -1,7 +1,8 @@
 import CanvasKitInit, { type CanvasKit, type Surface } from 'canvaskit-wasm'
 import wasm from 'canvaskit-wasm/bin/canvaskit.wasm?url'
 import { quantize } from '../core/keyframes.ts'
-import { PRESETS, isVisible, layerEnd, moves, sourceTime, type Board, type Doc } from '../core/model.ts'
+import { bounds } from '../core/geometry.ts'
+import { PRESETS, isVisible, layerEnd, moves, tops, sourceTime, type Board, type Doc } from '../core/model.ts'
 import { Renderer } from '../render/skia.ts'
 import { copyBoard, pasteAnimation, startClipboard } from './clipboard.ts'
 import { crop, finishTyping, overlay, point, startEditing, type } from './edit.ts'
@@ -14,7 +15,7 @@ import { critique } from './critique.ts'
 import { exportVideo, picture, screenshot } from './output.ts'
 import { fitBoard, place, startView, view, spaceDown, startSpace, zoomKey } from './view.ts'
 import { startPanes } from './panes.ts'
-import { app, arrived, board, change, changed, commit, doc, now, onChange, post, select, selected } from './state.ts'
+import { app, arrived, board, change, changed, commit, doc, measureWith, now, onChange, post, remeasure, seen, select, selected, within } from './state.ts'
 import { startTimeline, timeline } from './timeline.ts'
 import { addFonts, isFont, showSettings, startSettings } from './settings.ts'
 import { filesChanged, showFiles, startFiles } from './files.ts'
@@ -23,6 +24,7 @@ import { $, attempt, menu, toast, topmost } from './ui.ts'
 const ck: CanvasKit = await CanvasKitInit({ locateFile: () => wasm })
 const renderer = new Renderer(ck)
 const media = new Media(renderer)
+measureWith(renderer.textSize)
 await loadFonts(renderer)
 
 let frames = new Map<string, HTMLCanvasElement | OffscreenCanvas>()
@@ -46,7 +48,8 @@ function fit() {
 }
 function draw() {
   const b = board()
-  const visible = b && app.editing ? { ...b, layers: b.layers.filter(l => l.id !== app.editing) } : b
+  // Hidden, not taken out, or what it is in would close up around it.
+  const visible = b && app.editing ? { ...b, layers: b.layers.map(l => l.id === app.editing ? { ...l, opacity: 0, keys: l.keys.map(k => ({ ...k, values: { ...k.values, opacity: undefined } })) } : l) } : b
   if (visible && surface) renderer.drawBoard(surface, visible, app.time, media.assets(frames), view.k * devicePixelRatio, app.playing ? null : app.cropping, [view.x * devicePixelRatio, view.y * devicePixelRatio])
   if (b) {
     $('clock').textContent = `${app.time.toFixed(2)} / ${b.duration.toFixed(2)} s`
@@ -193,6 +196,7 @@ new ResizeObserver(ticks).observe($('ruler'))
 function tools() {
   const l = selected(), b = board()!, inside = l.filter(l => b && app.time > l.start && app.time < layerEnd(l, b))
   const set = (id: string, on: boolean) => { $<HTMLButtonElement>(id).disabled = !on }
+  set('group', l.some(l => l.type !== 'audio'))
   set('crop', l.length === 1 && !l[0]!.locked && ['image', 'video'].includes(l[0]!.type))
   set('split', inside.length > 0)
   set('freeze', inside.some(l => l.type === 'video'))
@@ -225,8 +229,8 @@ $('newfile').addEventListener('close', () => {
 async function add(kind: string, text?: string) {
   const b = board(); if (!b) return
   pause(); finishTyping()
-  const w = b.width, frame = kind === 'text' ? [w * 0.1, b.height / 2 - 100, w * 0.8, 200] : [w / 2 - 200, b.height / 2 - 200, 400, 400]
-  const [id] = await commit([{ op: 'add', type: kind, board: b.id, props: { frame, ...(kind === 'text' ? { fontSize: 110, font: 'Space Grotesk', textColor: ink(b), ...(text ? { text } : {}) } : {}) } }])
+  const w = b.width, frame = kind === 'frame' ? [w * 0.15, b.height / 2 - w * 0.25, w * 0.7, w * 0.5] : kind === 'text' ? [w * 0.1, b.height / 2 - 100, w * 0.8, 200] : [w / 2 - 200, b.height / 2 - 200, 400, 400]
+  const [id] = await commit([{ op: 'add', type: kind, board: b.id, props: { frame, ...(kind === 'text' ? { fontSize: 110, font: 'Space Grotesk', textColor: ink(b), ...(text ? { text } : {}) } : kind === 'frame' ? { fill: ink(b), cornerRadius: 40 } : {}) } }])
   if (!id) return
   select([id])
   const l = selected()[0]
@@ -259,7 +263,7 @@ addEventListener('dragleave', e => { if (!e.relatedTarget) $('stage').classList.
 addEventListener('drop', e => { e.preventDefault(); $('stage').classList.remove('drop'); const dropped = [...e.dataTransfer?.files ?? []], fonts = dropped.filter(isFont); if (fonts.length) addFonts(fonts); const rest = dropped.filter(f => !isFont(f)); if (rest.length && !topmost()) bring(rest, $('stage').contains(e.target as Node) ? point(e) : undefined) })
 
 actions.duplicate = async () => {
-  const ids = await commit(selected().map(l => ({ op: 'duplicate', layer: l.id })))
+  const ids = await commit(tops(board()!, selected()).map(l => ({ op: 'duplicate', layer: l.id })))
   if (ids.length) select(ids)
 }
 /** Split and Freeze act on what is selected, at the playhead. */
@@ -272,6 +276,27 @@ async function cut(op: 'split' | 'freeze') {
   if (ids.length) { select(ids); settle() }
 }
 $('crop').onclick = crop
+$('group').onclick = () => actions.group()
+actions.group = async () => {
+  const b = board(); if (!b) return
+  const ls = tops(b, selected().filter(l => l.type !== 'audio'))
+  if (!ls.length) return toast('Select what to put in a frame')
+  // What a layout or a font has made of them is known only here.
+  const parent = ls.every(l => l.parent === ls[0]!.parent) ? ls[0]!.parent : null, r = bounds(ls.map(l => within(seen(l), parent)))
+  const ids = await commit([{ op: 'frame', layers: ls.map(l => l.id), time: app.time, props: { frame: [r.x0, r.y0, Math.max(r.x1 - r.x0, 1), Math.max(r.y1 - r.y0, 1)] } }])
+  if (ids.length) select(ids)
+}
+actions.ungroup = async () => {
+  const b = board(), fs = selected().filter(l => l.type === 'frame'); if (!b || !fs.length) return
+  const inside = b.layers.filter(l => fs.some(f => f.id === l.parent))
+  // Out of a layout, each stays where the layout had it.
+  const stay = inside.filter(l => fs.some(f => f.id === l.parent && f.layout)).map(l => {
+    const f = fs.find(f => f.id === l.parent)!, at = within(seen(l), f.parent)
+    return { op: 'set', layer: l.id, time: app.time, props: { center: at.center, size: at.size } }
+  })
+  await commit([...fs.map(f => ({ op: 'unframe', layer: f.id, time: app.time })), ...stay])
+  select(inside.map(l => l.id))
+}
 $('split').onclick = () => cut('split')
 $('freeze').onclick = () => cut('freeze')
 actions.crop = crop
@@ -285,7 +310,7 @@ actions.remove = () => {
   } else if (ls.length) {
     app.selection.clear()
     // A locked layer is locked so that it cannot be lost by accident.
-    commit(ls.filter(l => !l.locked).map(l => ({ op: 'delete', layer: l.id })))
+    commit(tops(board()!, ls.filter(l => !l.locked)).map(l => ({ op: 'delete', layer: l.id })))
   }
 }
 
@@ -332,8 +357,9 @@ addEventListener('keydown', e => {
   // ⌥ turns the letter into another one.
   if (mod && e.altKey && e.code === 'KeyV') return run(() => attempt(pasteAnimation))
   if (mod && key === 'd') return run(actions.duplicate)
-  if (mod && key === 'a') return run(() => select((board()?.layers ?? []).filter(l => !l.locked).map(l => l.id)))
+  if (mod && key === 'a') return run(() => select((board()?.layers ?? []).filter(l => !l.locked && l.parent === (selected()[0]?.parent ?? null)).map(l => l.id)))
   if (mod && (key === ']' || key === '[')) return run(() => { commit(selected().map(l => ({ op: 'order', layer: l.id, to: key === ']' ? 'forward' : 'backward' }))) })
+  if (mod && key === 'g') return run(() => e.shiftKey ? actions.ungroup() : actions.group())
   if (mod && key === '\\') return run(toggleLayers)
   if (mod) return
   if (e.code === 'Space') return spaceDown(e)
@@ -347,7 +373,7 @@ addEventListener('keydown', e => {
   if (key === ',' || key === '.') return run(() => { pause(); seek(app.time + (key === '.' ? 1 : -1) / 30) })
   if (arrow) return run(() => {
     const n = e.shiftKey ? 10 : 1
-    commit(selected().filter(l => !l.locked && l.type !== 'audio').flatMap(l => { const [x, y] = now(l).center; return change(l, { center: [x + arrow[0] * n, y + arrow[1] * n] }) }))
+    commit(tops(board()!, selected()).filter(l => !l.locked && l.type !== 'audio').flatMap(l => { const [x, y] = now(l).center; return change(l, { center: [x + arrow[0] * n, y + arrow[1] * n] }) }))
   })
   const kind = ({ t: 'text', r: 'rectangle', o: 'ellipse' } as Record<string, string>)[key]
   if (kind && !e.repeat) run(() => add(kind))
@@ -428,7 +454,7 @@ events.onmessage = e => {
     app.time = Math.min(app.time, board()?.duration ?? 0)
     settle()
     filesChanged(opened)
-    if (m.doc) haveAll(m.doc.boards).then(got => { if (got) changed() })
+    if (m.doc) haveAll(m.doc.boards).then(got => { if (got) { remeasure(); changed() } })
     if (m.note) toast(m.note)
   } else if (m.type === 'job') {
     queue = queue.then(() => job(m))

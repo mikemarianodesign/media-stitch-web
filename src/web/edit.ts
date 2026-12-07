@@ -1,8 +1,10 @@
 // Working on the canvas: pick, move, resize, rotate, and type.
 
-import { isVisible, type Layer } from '../core/model.ts'
+import { ancestors, isVisible, subtree, tops, type Layer } from '../core/model.ts'
 import { resizeCrop, slideCrop, visibleCrop, bounds, corners, handlePoint, hits, pivot, resize, snap, toBoard, type Handle, type Point } from '../core/geometry.ts'
-import { app, board, change, changed, commit, drop, now, preview, select, selected } from './state.ts'
+import { moveInto } from './tree.ts'
+import { toast } from './ui.ts'
+import { app, board, change, changed, commit, drop, now, preview, seen, within, select, selected } from './state.ts'
 
 const HANDLES: Handle[] = [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]]
 const NS = 'http://www.w3.org/2000/svg'
@@ -33,9 +35,9 @@ export function overlay() {
   if (app.guides.x !== null) line([app.guides.x, 0], [app.guides.x, b.height], 'guide')
   if (app.guides.y !== null) line([0, app.guides.y], [b.width, app.guides.y], 'guide')
   if (app.playing || app.editing) { if (app.editing) placeEditor(); return }
-  const ls = selected().filter(l => l.type !== 'audio').map(now)
+  const ls = selected().filter(l => l.type !== 'audio').map(seen)
   const over = b.layers.find(l => l.id === app.hover && l.type !== 'audio' && !app.selection.has(l.id) && isVisible(l, b, app.time))
-  if (over) add('polygon', { points: corners(now(over)).map(p => px(p).join()).join(' '), class: 'outline' })
+  if (over) add('polygon', { points: corners(seen(over)).map(p => px(p).join()).join(' '), class: 'outline' })
   for (const l of ls) add('polygon', { points: corners(l).map(p => px(p).join()).join(' '), class: 'outline' })
   if (ls.length !== 1 || ls[0]!.locked) return
   const l = ls[0]!
@@ -53,12 +55,24 @@ export function overlay() {
 
 // MARK: dragging
 
-function pick(p: Point): Layer | undefined {
+/** The frontmost thing at a point, however deep in frames. */
+function deepest(p: Point, skip: Layer[] = [], only?: Layer['type']): Layer | undefined {
   const b = board()
-  return b?.layers.findLast(l => l.type !== 'audio' && !l.locked && isVisible(l, b, app.time) && now(l).opacity > 0.01 && hits(now(l), p))
+  return b?.layers.findLast(l => {
+    if (l.type === 'audio' || (only && l.type !== only) || skip.includes(l) || !hits(seen(l), p)) return false
+    const fs = ancestors(b, l)
+    return isVisible(l, b, app.time) && [l, ...fs].every(x => !x.locked && now(x).opacity > 0.01) && fs.every(f => !f.clip || hits(seen(f), p))
+  })
+}
+/** A frame is picked as one thing until you have gone into it, which is to say until something in it is selected. */
+function pick(p: Point): Layer | undefined {
+  const b = board(), hit = deepest(p)
+  if (!b || !hit) return
+  const entered = new Set(selected().flatMap(l => ancestors(b, l)))
+  return [hit, ...ancestors(b, hit)].findLast(l => !entered.has(l)) ?? hit
 }
 
-interface Drag { move(p: Point, e: PointerEvent): any[]; click?(): void; from: Point; x: number; y: number; travelled: boolean; edits: any[] }
+interface Drag { move(p: Point, e: PointerEvent): any[]; click?(): void; drop?(p: Point): any[]; from: Point; x: number; y: number; travelled: boolean; edits: any[] }
 let drag: Drag | null = null
 
 export function startEditing(pause: () => void) {
@@ -73,21 +87,21 @@ export function startEditing(pause: () => void) {
     const base = { from: p, x: e.clientX, y: e.clientY, travelled: false, edits: [] }
     if (app.cropping && only) {
       if (handle) drag = { ...base, move: cropping(only, handle.split(',').map(Number) as Handle) }
-      else if (hits(now(only), p)) drag = { ...base, move: cropping(only, null) }
+      else if (hits(seen(only), p)) drag = { ...base, move: cropping(only, null) }
       else { app.cropping = null; changed(); return }
     } else if (handle && only) drag = { ...base, move: resizing(only, handle.split(',').map(Number) as Handle) }
     else if (target.hasAttribute('data-rotate') && only) drag = { ...base, move: rotating(only, p) }
     else {
       const hit = pick(p)
       const add = e.shiftKey || e.metaKey || e.ctrlKey
-      const inside = selected().some(l => !l.locked && hits(now(l), p))
+      const inside = selected().some(l => !l.locked && hits(seen(l), p))
       let click: (() => void) | undefined
       if (!hit && !inside) { if (!add) select([]) ; return }
       // A press inside the selection may be the start of moving it, even under something else;
       // only a click that goes nowhere picks what is on top.
       if (inside && !add) click = () => hit && select([hit.id])
       else if (hit) select([hit.id], add)
-      drag = { ...base, click, move: moving() }
+      drag = { ...base, click, move: moving(), drop: dropping() }
     }
     stage.setPointerCapture(e.pointerId)
   })
@@ -99,33 +113,42 @@ export function startEditing(pause: () => void) {
     drag.edits = drag.move(point(e), e)
     preview(drag.edits)
   })
-  const end = (keep: boolean) => {
+  const end = (keep: boolean, p?: Point) => {
     const d = drag
     drag = null
     app.guides = { x: null, y: null }
     if (!d) return
-    if (d.travelled && keep) commit(d.edits)
+    if (d.travelled && keep) { const more = p && d.drop?.(p); commit(more?.length ? more : d.edits) }
     else { drop(); if (keep) d.click?.() }
     changed()
   }
-  stage.addEventListener('pointerup', () => end(true))
+  stage.addEventListener('pointerup', e => end(true, point(e)))
   stage.addEventListener('pointercancel', () => end(false))
   addEventListener('keydown', e => { if (e.key === 'Escape' && drag) { end(false); e.stopImmediatePropagation() } }, true)
   stage.addEventListener('dblclick', e => {
     if ((e.target as Element).closest('#tools')) return
-    const hit = pick(point(e))
+    const b = board(), p = point(e), picked = pick(p), leaf = deepest(p)
     if (app.cropping) { app.cropping = null; changed(); return }
+    // Into a frame, a step at a time; then whatever the thing itself does.
+    if (b && leaf && picked?.type === 'frame' && leaf !== picked) {
+      const path = [leaf, ...ancestors(b, leaf)]
+      select([path[path.indexOf(picked) - 1]!.id])
+      return
+    }
+    const hit = picked
     if (hit?.type === 'image' || hit?.type === 'video') { select([hit.id]); crop() }
     if (hit?.type === 'text') { select([hit.id]); type(hit) }
   })
 }
 
-const at = (l: Layer, t = now(l)) => ({ l, t })
+const at = (l: Layer, t = seen(l)) => ({ l, t })
 
 function moving(): Drag['move'] {
-  const ls = selected().filter(l => !l.locked && l.type !== 'audio').map(l => at(l)), b = board()!
+  const b = board()!, chosen = movable()
+  if (chosen.length === 1 && laidOut(chosen[0]!)) return shuffling(chosen[0]!)
+  const ls = chosen.map(l => at(l)), mine = new Set(chosen.flatMap(l => subtree(b, l)))
   const box = ls.length ? bounds(ls.map(x => x.t)) : null
-  const still = b.layers.filter(l => l.type !== 'audio' && !app.selection.has(l.id) && !l.locked && isVisible(l, b, app.time)).map(l => bounds([now(l)]))
+  const still = b.layers.filter(l => l.type !== 'audio' && !mine.has(l) && !l.locked && isVisible(l, b, app.time)).map(l => bounds([seen(l)]))
   const xs = [0, b.width / 2, b.width, ...still.flatMap(s => [s.x0, (s.x0 + s.x1) / 2, s.x1])]
   const ys = [0, b.height / 2, b.height, ...still.flatMap(s => [s.y0, (s.y0 + s.y1) / 2, s.y1])]
   return (p, e) => {
@@ -140,27 +163,72 @@ function moving(): Drag['move'] {
       if (!(e.shiftKey && dx === 0)) { dx += sx.by; app.guides.x = sx.at }
       if (!(e.shiftKey && dy === 0)) { dy += sy.by; app.guides.y = sy.at }
     }
-    return ls.flatMap(({ l, t }) => change(l, { center: [round(t.center[0] + dx), round(t.center[1] + dy)] }))
+    return ls.flatMap(({ l, t }) => put(l, { center: [t.center[0] + dx, t.center[1] + dy] }, t))
+  }
+}
+const movable = () => tops(board()!, selected()).filter(l => !l.locked && l.type !== 'audio')
+const laidOut = (l: Layer) => board()!.layers.find(f => f.id === l.parent)?.layout
+
+/** A change of place on the board, as the layer's own frame has it. */
+function put(l: Layer, g: { center?: Point; size?: Point; crop?: any; rotation?: number }, t: Layer, rest: object = {}) {
+  const p: any = { ...g, ...rest }
+  if (g.size) p.size = g.size.map(round)
+  if (g.center) p.center = within({ ...t, ...g, center: g.center }, l.parent).center.map(round)
+  if (g.rotation !== undefined) p.rotation = round(within({ ...t, rotation: g.rotation }, l.parent).rotation)
+  return change(l, p)
+}
+
+/** In a layout a drag changes the order, not the place. */
+function shuffling(l: Layer): Drag['move'] {
+  const b = board()!, f = b.layers.find(x => x.id === l.parent)!, i = f.layout!.flow === 'column' ? 1 : 0
+  const others = b.layers.filter(x => x.parent === f.id && x !== l).map(x => ({ id: x.id, mid: now(x).center[i] }))
+  return p => {
+    const local = within({ ...seen(l), center: p }, f.id).center[i], next = others.find(o => o.mid > local), last = others.at(-1)
+    return next ? [{ op: 'place', layers: [l.id], before: next.id }] : last ? [{ op: 'place', layers: [l.id], after: last.id }] : []
+  }
+}
+
+/** Let go wholly inside a frame, a layer goes into it; let go outside its own, it comes out. */
+function dropping(): Drag['drop'] {
+  const b = board()!, ls = movable()
+  if (!ls.length || ls.some(l => l.parent !== ls[0]!.parent)) return
+  const mine = ls.flatMap(l => subtree(b, l)).map(l => l.id), was = ls[0]!.parent
+  return p => {
+    const b = board()!, moved = b.layers.filter(l => ls.some(x => x.id === l.id))
+    const held = !!laidOut(moved[0]!), points = moved.flatMap(l => corners(seen(l))), over = deepest(p, b.layers.filter(l => mine.includes(l.id)), 'frame'), home = ancestors(b, moved[0]!)
+    // The innermost it is wholly inside, so brushing over a frame does not lose something in it.
+    const f = over && [over, ...ancestors(b, over)].find(f => home.includes(f) || (!f.mask && (held || points.every(q => hits(seen(f), q)))))
+    if ((f?.id ?? null) === was) return []
+    const to = f?.id ?? null, edits = moveInto(b, moved, { in: to })
+    // Where the pointer has gone, not where a layout has kept it.
+    if (held && !f?.layout) for (const e of edits) if (e.op === 'set') e.props.center = within({ ...seen(moved[0]!), center: p }, to).center
+    toast(f ? `Moved into ${f.name}` : `Moved out of ${b.layers.find(l => l.id === was)?.name ?? 'its frame'}`)
+    return edits
   }
 }
 const round = (v: number) => Math.round(v * 10) / 10
 
 function resizing(l: Layer, h: Handle): Drag['move'] {
-  const t = now(l), picture = l.type === 'image' || l.type === 'video'
+  const t = seen(l), picture = l.type === 'image' || l.type === 'video'
   return (p, e) => {
     const keep = h[0] && h[1] ? picture !== e.shiftKey : e.shiftKey
     const r = resize(t, h, p, !!keep, e.altKey)
-    return change(l, { size: r.size.map(round), center: r.center.map(round) })
+    // Pulled to a size, it no longer takes its size from what is in it.
+    const rest: any = {}
+    if (l.type === 'text' && l.fit !== 'box' && (h[1] || l.fit === 'width')) rest.fit = h[1] ? 'box' : 'height'
+    if (l.layout) { const { hug } = l.layout, w = !h[0] && ['both', 'width'].includes(hug), ht = !h[1] && ['both', 'height'].includes(hug); rest.layout = { hug: w ? ht ? 'both' : 'width' : ht ? 'height' : 'none' } }
+    if (laidOut(l)) return change(l, { size: r.size.map(round), ...rest, ...(h[0] ? { fillWidth: false } : {}), ...(h[1] ? { fillHeight: false } : {}) })
+    return put(l, { size: r.size, center: r.center }, t, rest)
   }
 }
 
 /** Crop: the handles move the box over the picture, and a drag slides the picture under the box. */
 function cropping(l: Layer, h: Handle | null): Drag['move'] {
-  const t = now(l), c = visibleCrop(t)
+  const t = seen(l), c = visibleCrop(t)
   return p => {
     if (!h) return change(l, { crop: slideCrop(t, c, drag!.from, p) })
     const r = resizeCrop(t, c, h, p)
-    return change(l, { crop: r.crop, size: r.size, center: r.center })
+    return put(l, { crop: r.crop, size: r.size, center: r.center }, t)
   }
 }
 export function crop() {
@@ -170,14 +238,14 @@ export function crop() {
 }
 
 function rotating(l: Layer, from: Point): Drag['move'] {
-  const t = now(l), [cx, cy] = pivot(t)
+  const t = seen(l), [cx, cy] = pivot(t)
   const angle = (p: Point) => Math.atan2(p[1] - cy, p[0] - cx) * 180 / Math.PI
   return (p, e) => {
     let turn = angle(p) - angle(from)
     turn -= Math.round(turn / 360) * 360
     let r = t.rotation + turn
     r = e.shiftKey ? Math.round(r / 15) * 15 : Math.abs(r - Math.round(r / 90) * 90) < 2 ? Math.round(r / 90) * 90 : Math.round(r * 10) / 10
-    return change(l, { rotation: r })
+    return put(l, { rotation: r }, t)
   }
 }
 
@@ -197,7 +265,7 @@ export function type(l: Layer) {
 function placeEditor() {
   const raw = selected().find(l => l.id === app.editing)
   if (!raw) { editor.hidden = true; app.editing = null; return }
-  const l = now(raw), k = zoom(), r = canvas.getBoundingClientRect(), s = stage.getBoundingClientRect()
+  const l = seen(raw), k = zoom(), r = canvas.getBoundingClientRect(), s = stage.getBoundingClientRect()
   const [x, y] = toBoard(l, [0, 0])
   Object.assign(editor.style, {
     left: r.left - s.left + x * k + 'px', top: r.top - s.top + y * k + 'px', width: l.size[0] + 'px', height: l.size[1] + 'px',
@@ -205,7 +273,7 @@ function placeEditor() {
   })
   Object.assign(words.style, {
     font: `${l.weight} ${l.fontSize}px/${l.lineHeight} "${l.font}", Inter`, color: l.textColor, textAlign: l.align,
-    letterSpacing: l.letterSpacing / 100 + 'em',
+    letterSpacing: l.letterSpacing / 100 + 'em', whiteSpace: l.fit === 'width' ? 'pre' : '',
   })
 }
 export function finishTyping(keep = true) {

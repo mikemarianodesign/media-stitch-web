@@ -2,8 +2,10 @@
 // plus the drag in progress. So an agent's change arriving mid-drag is simply drawn underneath it.
 
 import { KEYABLE, applyEdits } from '../core/edits.ts'
+import { scene, toFrame, toWorld, type Measure } from '../core/frames.ts'
+import type { Box } from '../core/geometry.ts'
 import { animated, resolve } from '../core/keyframes.ts'
-import { FPS, type Board, type Doc, type Layer, type Prop } from '../core/model.ts'
+import { FPS, ancestors, type Board, type Doc, type Layer, type Prop } from '../core/model.ts'
 
 export const app = {
   project: '',
@@ -22,6 +24,8 @@ export const app = {
   cropping: null as string | null,
   /** The layer pointed at in the layers panel. */
   hover: null as string | null,
+  /** Frames whose contents are folded away in the lists. */
+  closed: new Set<string>(),
   guides: { x: null as number | null, y: null as number | null },
 }
 
@@ -66,7 +70,7 @@ export async function commit(edits: any[]): Promise<string[]> {
   if (!edits.length) { recompute(); return [] }
   // Things that make new ids are the server's to make; everything else shows at once, and stops
   // being added here in the same moment the server's copy arrives with it.
-  const entry = { tag: crypto.randomUUID(), edits: edits.filter(e => !['add', 'duplicate', 'split', 'freeze', 'addBoard', 'duplicateBoard'].includes(e.op)) }
+  const entry = { tag: crypto.randomUUID(), edits: edits.filter(e => !['add', 'duplicate', 'split', 'freeze', 'addBoard', 'duplicateBoard', 'frame'].includes(e.op)) }
   sent.push(entry)
   recompute()
   try {
@@ -100,12 +104,32 @@ export async function post(path: string, body: unknown = {}): Promise<any> {
 export const doc = () => shown
 export const board = (): Board | undefined => shown?.boards.find(b => b.id === app.boardID) ?? shown?.boards[0]
 export const selected = (): Layer[] => board()?.layers.filter(l => app.selection.has(l.id)) ?? []
-export const now = (l: Layer) => resolve(l, app.time)
+
+let measure: Measure = l => ({ width: l.size[0], height: l.size[1] })
+export const measureWith = (m: Measure) => { measure = m }
+let made: { of: Board; t: number; all: Map<string, Layer> } | null = null
+/** For when what a font measures has changed. */
+export const remeasure = () => { made = null }
+function all() {
+  const b = board()
+  if (!b) return new Map<string, Layer>()
+  if (made?.of !== b || made.t !== app.time) made = { of: b, t: app.time, all: scene(b, app.time, measure) }
+  return made.all
+}
+/** A layer at the playhead, in its own frame. */
+export const now = (l: Layer): Layer => all().get(l.id) ?? resolve(l, app.time)
+/** A layer at the playhead, where it is on the board. */
+export const seen = (l: Layer): Layer => toWorld(now(l), l.parent, id => all().get(id))
+/** A place on the board, as a frame would have it. */
+export const within = <T extends Box>(x: T, parent: string | null): T => toFrame(x, parent, id => all().get(id))
 
 export function select(ids: string[], add = false) {
   if (add) for (const id of ids) app.selection.has(id) ? app.selection.delete(id) : app.selection.add(id)
   else app.selection = new Set(ids)
   app.key = null
+  // Something picked is something to be seen in the lists.
+  const b = board()
+  if (b) for (const l of selected()) for (const f of ancestors(b, l)) app.closed.delete(f.id)
   if (app.cropping && !app.selection.has(app.cropping)) app.cropping = null
   changed()
 }

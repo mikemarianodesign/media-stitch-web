@@ -3,7 +3,7 @@
 import type { Surface } from 'canvaskit-wasm'
 import { AudioBufferSource, BufferTarget, CanvasSource, Mp4OutputFormat, Output, QUALITY_HIGH, QUALITY_VERY_HIGH, getFirstEncodableAudioCodec, getFirstEncodableVideoCodec } from 'mediabunny'
 import { FPS, isVisible, type Board } from '../core/model.ts'
-import { resolve } from '../core/keyframes.ts'
+import { scene } from '../core/frames.ts'
 import type { Renderer } from '../render/skia.ts'
 import type { Media } from './media.ts'
 
@@ -44,14 +44,14 @@ export async function picture(r: Renderer, media: Media, board: Board, t: number
 /** What a picture may not make obvious: words bigger than their box, and fonts that are not here. */
 function warnings(r: Renderer, board: Board, times: number[]): string[] {
   const out = new Set<string>()
-  for (const t of times) for (const raw of board.layers) {
+  for (const t of times) { const all = scene(board, t, r.textSize); for (const raw of board.layers) {
     if (raw.type !== 'text' || !isVisible(raw, board, t)) continue
-    const l = resolve(raw, t), m = r.measure(l)
+    const l = all.get(raw.id)!, m = r.measure(l)
     if (l.opacity < 0.05) continue
     if (m.height > l.size[1] + 1) out.add(`"${l.name}" (${l.id}) is ${Math.round(m.height)} tall in a ${Math.round(l.size[1])} box`)
     if (m.width * l.scale > board.width) out.add(`"${l.name}" (${l.id}) is wider than the board`)
     if (!r.families.has(l.font)) out.add(`font "${l.font}" is not available; "${l.name}" is drawn in Inter`)
-  }
+  } }
   return [...out]
 }
 

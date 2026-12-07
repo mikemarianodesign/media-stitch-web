@@ -1,10 +1,11 @@
 // The panel on the left: every layer on the board, the front one first.
 
-import { isVisible, type Layer } from '../core/model.ts'
+import { isVisible, subtree, tops, type Board, type Layer } from '../core/model.ts'
 import { overlay } from './edit.ts'
 import { icon, iconButton } from './icons.ts'
 import { app, board, commit, select } from './state.ts'
 import { TYPE_ICON, rename } from './timeline.ts'
+import { dropOn, fold, listed, type Row } from './tree.ts'
 
 const list = document.getElementById('layerlist')!, find = document.getElementById('findlayer') as HTMLInputElement
 const line = document.createElement('div')
@@ -14,18 +15,20 @@ let key = '', shownID = ''
 /** Where a ⇧-click measures from. */
 let anchor = ''
 
-const shown = (): Layer[] => {
-  const q = find.value.trim().toLowerCase()
-  return (board()?.layers ?? []).toReversed().filter(l => !q || l.name.toLowerCase().includes(q))
+const listing = (): Row[] => {
+  const q = find.value.trim().toLowerCase(), b = board()
+  if (!b) return []
+  return q ? b.layers.toReversed().filter(l => l.name.toLowerCase().includes(q)).map(l => ({ l, depth: 0, folds: false })) : listed(b)
 }
+const shown = (): Layer[] => listing().map(r => r.l)
 const rowOf = (id: string) => [...list.children].find(r => (r as HTMLElement).dataset.id === id) as HTMLElement | undefined
 
 export function layers() {
-  const b = board(), ls = shown()
+  const b = board(), all = listing(), ls = all.map(r => r.l)
   if (list.querySelector('input')) return
   // Rebuilt only when the list is different; scrubbing just dims and lights what is there.
-  const next = JSON.stringify([b?.id, find.value, ls.map(l => [l.id, l.name, l.type, l.hidden, l.locked])])
-  if (next !== key) { key = next; list.replaceChildren(...ls.map(row)); if (!ls.length) list.append(nothing(find.value ? 'No layers by that name' : 'No layers yet')) }
+  const next = JSON.stringify([b?.id, find.value, all.map(({ l, depth, folds }) => [l.id, l.name, l.type, l.hidden, l.locked, depth, folds, folds && app.closed.has(l.id)])])
+  if (next !== key) { key = next; list.replaceChildren(...all.map(row)); if (!ls.length) list.append(nothing(find.value ? 'No layers by that name' : 'No layers yet')) }
   if (!b) return
   ls.forEach((l, i) => {
     const r = list.children[i]!
@@ -38,14 +41,15 @@ export function layers() {
 }
 function nothing(text: string) { const p = document.createElement('p'); p.textContent = text; return p }
 
-function row(l: Layer) {
+function row({ l, depth, folds }: Row) {
   const r = document.createElement('div'), name = document.createElement('div'), words = document.createElement('span')
   r.className = 'layer' + (l.hidden ? ' off' : '')
   r.dataset.id = l.id
   r.role = 'option'
   name.className = 'name'
   words.textContent = l.name
-  name.append(icon(TYPE_ICON[l.type]), words)
+  name.style.setProperty('--depth', String(depth))
+  name.append(...(folds ? [fold(l)] : []), icon(TYPE_ICON[l.type]), words)
   const toggle = (prop: 'locked' | 'hidden', glyph: string, tip: string) => {
     const t = iconButton(glyph, `${tip} ${l.name}`, () => { commit([{ op: 'set', layer: l.id, props: { [prop]: !l[prop] } }]) })
     t.className = 'toggle' + (l[prop] ? ' set' : '')
@@ -55,16 +59,10 @@ function row(l: Layer) {
   return r
 }
 
-/** The edits that put some layers together at a place among the rest. 0 is the back. */
-export function moveTo(all: string[], ids: string[], at: number): any[] {
-  const moving = all.filter(id => ids.includes(id))
-  // To the front first, so the rest are in order beneath and each can be given its final place.
-  return [...moving.map(layer => ({ op: 'order', layer, to: 'front' })), ...moving.map((layer, i) => ({ op: 'order', layer, index: at + i }))]
-}
-
 // MARK: pressing and dragging
 
-let drag: { id: string; y: number; moved: boolean; collapse: boolean; gap: number | null } | null = null
+const moving = (b: Board) => tops(b, b.layers.filter(l => app.selection.has(l.id)))
+let drag: { id: string; y: number; moved: boolean; collapse: boolean; to: { target: Layer; where: 'above' | 'below' | 'inside' } | null } | null = null
 
 export function startLayers(pause: () => void) {
   find.oninput = () => layers()
@@ -86,7 +84,7 @@ export function startLayers(pause: () => void) {
     if (e.metaKey || e.ctrlKey) { select([id], true); return }
     // A press on one of several may be the start of dragging them all.
     if (!app.selection.has(id)) select([id])
-    drag = { id, y: e.clientY, moved: false, collapse, gap: null }
+    drag = { id, y: e.clientY, moved: false, collapse, to: null }
     list.setPointerCapture(e.pointerId)
   })
   list.addEventListener('pointermove', e => {
@@ -97,8 +95,19 @@ export function startLayers(pause: () => void) {
     if (e.clientY < box.top + 24) list.scrollTop -= 10
     if (e.clientY > box.bottom - 24) list.scrollTop += 10
     const h = rows[0]!.offsetHeight
-    drag.gap = Math.min(Math.max(Math.round((e.clientY - rows[0]!.getBoundingClientRect().top) / h), 0), rows.length)
-    line.style.top = rows[0]!.offsetTop + drag.gap * h - 1 + 'px'
+    const y = (e.clientY - rows[0]!.getBoundingClientRect().top) / h, n = Math.min(Math.max(Math.floor(y), 0), rows.length - 1), part = y - n
+    const all = listing(), b = board()!, target = all[n]?.l
+    if (!target) return
+    let where: 'above' | 'below' | 'inside' = part < 0.5 ? 'above' : 'below'
+    if (target.type === 'frame' && part > 0.25 && part < 0.75) where = 'inside'
+    // Just under a frame that is open is the first place in it.
+    if (where === 'below' && all[n + 1] && all[n + 1]!.depth > all[n]!.depth) drag.to = { target: all[n + 1]!.l, where: 'above' }
+    else drag.to = { target, where }
+    if (moving(b).some(l => subtree(b, l).some(x => x.id === drag!.to!.target.id))) { drag.to = null; line.remove(); return }
+    const inside = drag.to.where === 'inside'
+    line.classList.toggle('inside', inside)
+    line.style.top = rows[0]!.offsetTop + (inside ? n * h : (n + (part < 0.5 ? 0 : 1)) * h - 1) + 'px'
+    line.style.setProperty('--depth', String(all.find(r => r.l === drag!.to!.target)?.depth ?? 0))
     list.append(line)
   })
   const end = (keep: boolean) => {
@@ -108,12 +117,8 @@ export function startLayers(pause: () => void) {
     if (!d || !keep) return
     if (!d.moved) { if (d.collapse) select([d.id]); return }
     const b = board()
-    if (!b || d.gap === null) return
-    // The list reads front to back and the board back to front.
-    const all = b.layers.map(l => l.id), ids = all.filter(id => app.selection.has(id))
-    const at = all.slice(0, all.length - d.gap).filter(id => !ids.includes(id)).length
-    const rest = all.filter(id => !ids.includes(id))
-    if ([...rest.slice(0, at), ...ids, ...rest.slice(at)].join() !== all.join()) commit(moveTo(all, ids, at))
+    if (!b || !d.to) return
+    commit(dropOn(b, moving(b), d.to.target, d.to.where))
   }
   list.addEventListener('pointerup', () => end(true))
   list.addEventListener('pointercancel', () => end(false))

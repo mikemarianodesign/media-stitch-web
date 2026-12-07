@@ -1,7 +1,8 @@
 // Copy, cut and paste: layers, keyframes and boards, between boards and between files.
 // It is the real clipboard, so pictures and words from other apps paste too.
 
-import { animationEdits, keyEdits, type Clip } from '../core/clip.ts'
+import { animationEdits, keyEdits, lifted, type Clip } from '../core/clip.ts'
+import { tops, type Layer } from '../core/model.ts'
 import { app, arrival, board, commit, post, select, selected } from './state.ts'
 import { toast, topmost } from './ui.ts'
 
@@ -19,9 +20,10 @@ function taken(): Clip | null {
   const key = app.key && b.layers.find(l => l.id === app.key!.layer)?.keys.find(k => Math.abs(k.time - app.key!.time) < 0.01)
   if (key) return { kind: 'key', layer: app.key!.layer, key }
   const layers = selected()
-  return layers.length ? { kind: 'layers', project: app.project, layers } : { kind: 'board', project: app.project, board: b }
+  return layers.length ? { kind: 'layers', project: app.project, layers: lifted(b, layers, app.time) } : { kind: 'board', project: app.project, board: b }
 }
-const named = (c: Clip) => c.kind === 'key' ? 'keyframe' : c.kind === 'board' ? c.board.name : c.layers.length === 1 ? c.layers[0]!.name : `${c.layers.length} layers`
+const rootsOf = (ls: Layer[]) => ls.filter(l => l.parent === null)
+const named = (c: Clip) => c.kind === 'key' ? 'keyframe' : c.kind === 'board' ? c.board.name : rootsOf(c.layers).length === 1 ? rootsOf(c.layers)[0]!.name : `${rootsOf(c.layers).length} layers`
 
 export function startClipboard(h: Hooks) {
   const copy = (e: ClipboardEvent) => {
@@ -61,12 +63,13 @@ async function paste(c: Clip, h: Hooks) {
   const r = await post('/api/paste', { to: app.project, board: b.id, clip: c })
   await arrival(r.rev)
   if (c.kind === 'board') h.goTo(r.ids[0])
-  else select(r.ids)
+  // Only what is not inside something else that was pasted.
+  else select(tops(board()!, board()!.layers.filter(l => r.ids.includes(l.id))).map(l => l.id))
 }
 
 /** Give what is selected the animation of the layer that was copied. */
 export async function pasteAnimation() {
-  const b = board(), from = last?.kind === 'layers' && last.layers.length === 1 ? last.layers[0]! : null
+  const b = board(), from = last?.kind === 'layers' && rootsOf(last.layers).length === 1 ? last.layers[0]! : null
   if (!from) return toast('Copy one animated layer first')
   if (!from.keys.length) return toast(`${from.name} isn't animated`)
   const to = selected().filter(l => l.id !== from.id)

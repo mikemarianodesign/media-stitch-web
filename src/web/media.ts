@@ -2,7 +2,7 @@
 
 import type { Image } from 'canvaskit-wasm'
 import { ALL_FORMATS, CanvasSink, Input, UrlSource, type InputVideoTrack } from 'mediabunny'
-import { FPS, isVisible, layerEnd, sourceTime, type Board, type Layer } from '../core/model.ts'
+import { FPS, ancestors, isVisible, layerEnd, sourceTime, type Board, type Layer } from '../core/model.ts'
 import type { Assets, Renderer } from '../render/skia.ts'
 
 type Frame = HTMLCanvasElement | OffscreenCanvas
@@ -125,7 +125,7 @@ export class Media {
   async schedule(ctx: BaseAudioContext, board: Board, from: number, at: () => number): Promise<AudioBufferSourceNode[]> {
     const { valueAt } = await import('../core/keyframes.ts')
     const parts = await Promise.all(board.layers
-      .filter(l => (l.type === 'video' || l.type === 'audio') && l.media && !l.muted && !l.hidden && l.freezeAt === null)
+      .filter(l => (l.type === 'video' || l.type === 'audio') && l.media && !l.muted && !hidden(board, l) && l.freezeAt === null)
       .map(async l => ({ l, buffer: await this.sound(l.media!) })))
     const t0 = at(), nodes: AudioBufferSourceNode[] = []
     for (const { l, buffer } of parts) {
@@ -146,4 +146,5 @@ export class Media {
   }
 }
 
-export const clips = (b: Board) => b.layers.filter(l => l.type === 'video' && l.media && !l.hidden)
+export const clips = (b: Board) => b.layers.filter(l => l.type === 'video' && l.media && !hidden(b, l))
+const hidden = (b: Board, l: Layer) => l.hidden || ancestors(b, l).some(f => f.hidden)

@@ -5,13 +5,13 @@ import type { Layer } from './model.ts'
 
 export type Point = [number, number]
 export type Handle = [-1 | 0 | 1, -1 | 0 | 1]
-type Box = Pick<Layer, 'center' | 'size' | 'anchor' | 'rotation' | 'scale'>
+export type Box = Pick<Layer, 'center' | 'size' | 'anchor' | 'rotation' | 'scale'>
 
 const turn = ([x, y]: Point, deg: number): Point => {
   const a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a)
   return [x * c - y * s, x * s + y * c]
 }
-const pivotOf = (l: Box): Point => [(l.anchor[0] - 0.5) * l.size[0], (l.anchor[1] - 0.5) * l.size[1]]
+export const pivotOf = (l: Box): Point => [(l.anchor[0] - 0.5) * l.size[0], (l.anchor[1] - 0.5) * l.size[1]]
 
 /** A point in the layer's own box, measured from its middle, to the board. */
 export function toBoard(l: Box, p: Point): Point {

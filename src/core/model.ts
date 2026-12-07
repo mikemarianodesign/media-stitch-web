@@ -6,8 +6,11 @@ export type Fill = string | Gradient
 export interface Gradient { colors: string[]; stops?: number[]; angle?: number; kind?: 'linear' | 'radial' }
 export interface Shadow { color: string; x: number; y: number; blur: number }
 export interface Stroke { color: string; width: number }
+/** How a frame arranges what is in it. Padding is at the sides, then above and below. */
+export interface Layout { flow: 'row' | 'column'; gap: number; padding: [number, number]; align: 'start' | 'center' | 'end'; justify: 'start' | 'center' | 'end' | 'between'; hug: 'both' | 'width' | 'height' | 'none' }
+export const LAYOUT: Layout = { flow: 'row', gap: 20, padding: [40, 24], align: 'center', justify: 'center', hug: 'both' }
 
-export type LayerType = 'text' | 'rectangle' | 'ellipse' | 'image' | 'video' | 'audio'
+export type LayerType = 'text' | 'rectangle' | 'ellipse' | 'image' | 'video' | 'audio' | 'frame'
 export type Easing = 'linear' | 'ease' | 'snap' | 'overshoot' | 'bounce' | 'elastic' | 'hold'
 export type Reveal = 'fade' | 'rise' | 'blur' | 'pop' | 'typewriter'
 
@@ -39,12 +42,23 @@ export interface Layer extends Animatable {
   name: string
   hidden: boolean
   locked: boolean
+  /** The frame it is in. Its place is then measured from that frame's top-left corner. */
+  parent: string | null
   anchor: [number, number]
   blend: Blend
   stroke: Stroke | null
   shadow: Shadow | null
+  // frames: cut off what reaches past the edge; show the contents only as far as the fill is opaque
+  clip: boolean
+  mask: boolean
+  layout: Layout | null
+  /** In a frame with a layout: take the room that is left. */
+  fillWidth: boolean
+  fillHeight: boolean
   // text
   text: string
+  /** Whether the box is as big as it says, as big as the words, or as tall as they come out at its width. */
+  fit: 'box' | 'width' | 'height'
   font: string
   weight: number
   align: 'left' | 'center' | 'right'
@@ -99,12 +113,13 @@ export const newDoc = (name: string, preset?: string, duration?: number): Doc =>
 
 export function newLayer(type: LayerType, board: Board): Layer {
   return {
-    id: newID(), type, name: type, hidden: false, locked: false,
+    id: newID(), type, name: type, hidden: false, locked: false, parent: null,
+    clip: true, mask: false, layout: null, fillWidth: false, fillHeight: false,
     center: [board.width / 2, board.height / 2],
-    size: type === 'text' ? [board.width * 0.8, 200] : [300, 300],
+    size: type === 'text' ? [board.width * 0.8, 200] : type === 'frame' ? [600, 400] : [300, 300],
     rotation: 0, scale: 1, opacity: 1, blur: 0, cornerRadius: 0, anchor: [0.5, 0.5],
-    blend: 'normal', fill: '#2A9D8F', stroke: null, shadow: null,
-    text: 'Text', font: 'Inter', weight: 700, fontSize: 80, textColor: '#000000',
+    blend: 'normal', fill: type === 'frame' ? '#FFFFFF00' : '#2A9D8F', stroke: null, shadow: null,
+    text: 'Text', fit: 'box', font: 'Inter', weight: 700, fontSize: 80, textColor: '#000000',
     align: 'center', lineHeight: 1.1, letterSpacing: 0,
     reveal: 1, revealStyle: null, revealUnit: 'word',
     media: null, sizing: 'fill', mediaDuration: 0, mediaSize: [0, 0], freezeAt: null, crop: [0, 0, 1, 1], trimStart: 0, speed: 1, muted: false, volume: 1,
@@ -117,9 +132,54 @@ export function decode(raw: any): Doc {
   const boards: Board[] = (raw?.boards ?? []).map((b: any) => {
     const board: Board = { ...newBoard(), ...b, layers: [] }
     board.layers = (b.layers ?? []).map((l: any) => ({ ...newLayer(l.type, board), ...l }))
+    tidy(board)
     return board
   })
   return { version: 1, name: raw?.name ?? 'Untitled', boards: boards.length ? boards : [newBoard()] }
+}
+
+// MARK: the tree of frames
+
+export function childIndex(ls: Layer[]): Map<string | null, Layer[]> {
+  const out = new Map<string | null, Layer[]>()
+  for (const l of ls) out.has(l.parent) ? out.get(l.parent)!.push(l) : out.set(l.parent, [l])
+  return out
+}
+/** The frames around a layer, the nearest first. */
+export function ancestors(b: Board, l: Layer): Layer[] {
+  const out: Layer[] = []
+  for (let p = l.parent; p;) {
+    const f = b.layers.find(x => x.id === p)
+    if (!f || out.includes(f)) break
+    out.push(f)
+    p = f.parent
+  }
+  return out
+}
+/** A layer and everything in it, in paint order. */
+export function subtree(b: Board, l: Layer): Layer[] {
+  if (l.type !== 'frame') return [l]
+  const kids = childIndex(b.layers), walk = (l: Layer): Layer[] => [l, ...(kids.get(l.id) ?? []).flatMap(walk)]
+  return walk(l)
+}
+/** Some layers, less any that are inside another of them. */
+export const tops = (b: Board, ls: Layer[]) => ls.filter(l => !ancestors(b, l).some(f => ls.includes(f)))
+
+/** Keeps the list in paint order, a frame's contents straight after it, and nothing in a frame that is not there. */
+export function tidy(b: Board) {
+  if (!b.layers.some(l => l.parent)) return
+  const byID = new Map(b.layers.map(l => [l.id, l]))
+  for (const l of b.layers) {
+    const seen = new Set([l.id])
+    for (let p = l.parent; p;) {
+      const f = byID.get(p)
+      if (f?.type !== 'frame' || seen.has(p)) { l.parent = null; break }
+      seen.add(p)
+      p = f.parent
+    }
+  }
+  const kids = childIndex(b.layers), walk = (l: Layer): Layer[] => [l, ...(kids.get(l.id) ?? []).flatMap(walk)]
+  b.layers = (kids.get(null) ?? []).flatMap(walk)
 }
 
 /** When a layer leaves the screen. A clip with no out-point lasts as long as its footage. */
@@ -132,6 +192,8 @@ export function layerEnd(l: Layer, board: Board): number {
 
 export function isVisible(l: Layer, board: Board, t: number): boolean {
   if (l.hidden || t < l.start - 1e-6) return false
+  const frame = l.parent && board.layers.find(f => f.id === l.parent)
+  if (frame && !isVisible(frame, board, t)) return false
   const end = layerEnd(l, board)
   return t < end - 1e-6 || end >= board.duration - 1e-6
 }

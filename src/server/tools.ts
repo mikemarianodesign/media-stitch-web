@@ -3,7 +3,7 @@ import { stat } from 'node:fs/promises'
 import { extname, isAbsolute, join } from 'node:path'
 import { z } from 'zod'
 import { CATEGORIES, GOOGLE, findFonts } from '../core/google.ts'
-import { applyEdits, board, describe, insert, setProps } from '../core/edits.ts'
+import { applyEdits, board, describe, holder, insert, setProps } from '../core/edits.ts'
 import { newLayer, type Doc } from '../core/model.ts'
 import { FORMATS, type Page } from './page.ts'
 import type { Settings } from './settings.ts'
@@ -26,6 +26,9 @@ export async function place(store: Store, page: Page, path: string, a: any) {
   l.name = m.file.slice(9).replace(/\.[^.]+$/, '')
   const k = Math.min(b.width * 0.7 / (m.width || 1), b.height * 0.7 / (m.height || 1))
   l.size = m.kind === 'audio' ? [0, 0] : [m.width * k, m.height * k]
+  // In a frame a picture covers it, which is what a frame around a picture is for.
+  const f = holder(b, a.in)
+  if (f && m.kind !== 'audio') { if (!f.layout) l.size = [...f.size]; l.center = [f.size[0] / 2, f.size[1] / 2] }
   setProps(l, a.props ?? {}, 0)
   insert(b, l, a)
   await store.change(next)
@@ -90,7 +93,7 @@ export function tools(store: Store, page: Page, settings: Settings): McpServer {
 
   tool('apply_edits', `Edit the open file. One call is one undo step; a bad edit is refused with a reason and the rest go on.
 Each edit is one of:
-{op:"add", type:"text"|"rectangle"|"ellipse", board?, under?, to?:"back", props}
+{op:"add", type:"text"|"rectangle"|"ellipse"|"frame", board?, in?: frame, under?, to?:"back", props}
 {op:"set", layer, props}
 {op:"animate", layer, at, duration, from, to, easing}
 {op:"keyframe", layer, time, props, easing?, out?}
@@ -98,10 +101,12 @@ Each edit is one of:
 {op:"split", layer, time} cuts in two  {op:"freeze", layer, time, duration} holds a frame of a video, then carries on
 {op:"shift", layer, by} moves a layer and its keys in time  {op:"duplicate", layer, to?: board} copies it, to another board if you say
 {op:"delete", layer}  {op:"order", layer, to:"front"|"back"|"forward"|"backward"}
+{op:"frame", layers:[...], props?} groups layers in a new frame  {op:"unframe", layer} ungroups  {op:"place", layers:[...], in: frame or null, or before or after: layer}
 {op:"board", board?, name?, duration?, background?, preset?}  {op:"addBoard", name, preset}  {op:"duplicateBoard", board, name?}  {op:"deleteBoard", board}
 layer is an id or a unique name, so a layer added earlier in the batch can be named later in it.
 Animatable props: frame, center, x, y, size, rotation, scale, opacity, blur, cornerRadius, fontSize, reveal, volume, fill, textColor, crop [x, y, width, height] in fractions of the picture (animate it for a push-in; null resets).
-Other props: name, hidden, locked (the person cannot pick it up on the canvas; lock backdrops and glows), start, end, anchor, blend (normal, multiply, screen, overlay, plus), stroke {color,width}, shadow {color,x,y,blur}, text, font (any Google Font by its exact name; see find_fonts), weight (100 to 900), align, lineHeight, letterSpacing (% of size), revealStyle, revealUnit, sizing (fill, fit), trimStart, speed, muted, freezeAt (source seconds).
+Other props: name, hidden, locked (the person cannot pick it up on the canvas; lock backdrops and glows), start, end, anchor, blend (normal, multiply, screen, overlay, plus), stroke {color,width}, shadow {color,x,y,blur}, text, font (any Google Font by its exact name; see find_fonts), weight (100 to 900), align, lineHeight, letterSpacing (% of size), revealStyle, revealUnit, sizing (fill, fit), trimStart, speed, muted, freezeAt (source seconds), fit for text (box; width: the box is as big as the words; height: as tall as they wrap).
+Frame props: clip (default true), mask (contents show only where the fill is opaque, so a gradient to a transparent colour fades a picture out), layout {flow:"row"|"column", gap, padding:[sides, top and bottom], align and justify: start|center|end (justify also between), hug: both|width|height|none} or null. In a layout a child may set fillWidth, fillHeight.
 fill and background are a hex colour or {colors:[...], stops?, angle (0 right, 90 down), kind:"linear"|"radial"}.`,
     { edits: z.array(z.record(z.string(), z.any())) }, async a => {
       const r = applyEdits(doc(), a.edits)
@@ -111,7 +116,7 @@ fill and background are a hex colour or {colors:[...], stops?, angle (0 right, 9
     })
 
   tool('import_media', 'Copy an image, video or audio file into the open file and place it as a layer. Give path, or media to place something the file already holds. props are as in apply_edits; with no frame it is fitted to 70% of the board.',
-    { path: z.string().optional().describe('Absolute path on this computer.'), media: z.string().optional().describe('The media filename or layer name get_document reports.'), board: boardRef, under: z.string().optional(), to: z.literal('back').optional(), props: z.record(z.string(), z.any()).optional() }, async a => {
+    { path: z.string().optional().describe('Absolute path on this computer.'), media: z.string().optional().describe('The media filename or layer name get_document reports.'), board: boardRef, in: z.string().optional().describe('A frame to put it in. It covers the frame unless props say otherwise.'), under: z.string().optional(), to: z.literal('back').optional(), props: z.record(z.string(), z.any()).optional() }, async a => {
       const { l, m } = await place(store, page, held(doc(), a), a)
       return [text({ layer: l.id, name: l.name, kind: m.kind, natural: [m.width, m.height], duration: m.duration })]
     })

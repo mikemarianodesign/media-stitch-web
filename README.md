@@ -131,6 +131,9 @@ That last one works on any short video you have, even if it was made somewhere e
 | **Change the words** | Double-click the text |
 | **Crop a picture or video** | Double-click it |
 | **Change when it appears** | Drag its bar in the timeline, or the bar's ends |
+| **Group things** | Select them and press ⌘G |
+| **Cut a picture to a shape** | Add a frame (**#**), round its corners, and drag the picture into it |
+| **Make a button that fits its words** | Select a frame with text in it, then press **+** beside **Auto layout** |
 | **Copy it to another board or file** | ⌘C, go there, ⌘V |
 | **Save a still picture** | Move the playhead, then **Export** > **Picture** |
 | **Animate it** | Turn on **Animate**, move the playhead, then move or change something |
@@ -152,6 +155,7 @@ That last one works on any short video you have, even if it was made somewhere e
 | ⌘0, ⇧1, ⇧2 | Zoom to 100%, fit the board, fit the selection |
 | ⌘C, ⌘X, ⌘V | Copy, cut, paste layers or a keyframe. With nothing selected, copies the board. |
 | ⌥⌘V | Give the selected layers the animation of the one you copied |
+| ⌘G, ⇧⌘G | Group in a frame, ungroup |
 | ⌘D, Delete | Duplicate, delete |
 | ⌘] and ⌘[ | Forward, backward |
 | ⌘\ | Hide or show the layers |
@@ -169,6 +173,7 @@ On Windows and Linux, use Ctrl for ⌘, Alt for ⌥ and Shift for ⇧.
 - **Number fields:** drag the icon or letter sideways to change the number. ⇧ goes ten times faster.
 - **Keyframes:** the diamond beside a value adds one. With Animate off, changing something animated moves its whole animation.
 - **Snapping:** hold ⌘ (Ctrl) while dragging to turn it off. Hold ⇧ for straight lines, proportions or 15° steps.
+- **Frames:** what's in a frame moves, turns and fades with it. Click picks the frame; double-click goes inside. Drag something wholly into a frame to put it in, or out to take it out. **Mask** fades the contents wherever the frame's fill is see-through.
 - **Pasting:** pictures and words from other apps paste too.
 - **Boards:** right-click a board's tab to copy, duplicate or delete it.
 - **Layers:** the front one is first. Drag to reorder, double-click to rename, and ⇧ or ⌘ to pick several. Lock a backdrop so you stop picking it up by accident.
@@ -215,7 +220,7 @@ Settings also has the default shape for new files, your fonts, and a switch to k
 
 ## Not here yet
 
-Frames and auto layout, a brand library, linked boards, chroma key, emoji, and other browsers.
+A brand library, linked boards, chroma key, emoji, and other browsers.
 
 ## For developers
 

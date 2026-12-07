@@ -1,11 +1,12 @@
 // The rows under the canvas: what is on the board, and when.
 
 import { quantize } from '../core/keyframes.ts'
-import { layerEnd, type Board, type Layer } from '../core/model.ts'
+import { layerEnd, subtree, type Board, type Layer } from '../core/model.ts'
 import { icon } from './icons.ts'
-import { app, board, change, changed, commit, drop, preview, select } from './state.ts'
+import { dropOn, fold, listed, type Row } from './tree.ts'
+import { app, board, change, changed, commit, drop, preview, rewind, select } from './state.ts'
 
-export const TYPE_ICON: Record<Layer['type'], string> = { text: 'title', rectangle: 'crop_square', ellipse: 'circle', image: 'image', video: 'movie', audio: 'music_note' }
+export const TYPE_ICON: Record<Layer['type'], string> = { text: 'title', rectangle: 'crop_square', ellipse: 'circle', image: 'image', video: 'movie', audio: 'music_note', frame: 'tag' }
 
 const rows = document.getElementById('rows')!
 let shownID = ''
@@ -15,7 +16,7 @@ let pause = () => {}
 export function timeline() {
   const b = board(); if (!b || rows.querySelector('input')) return
   // Topmost layer first, as layers lists read.
-  rows.replaceChildren(...b.layers.toReversed().map(l => row(l, b)))
+  rows.replaceChildren(...listed(b).map(r => row(r, b)))
   // Picked on the canvas, a layer's row may be out of sight.
   const [id = ''] = app.selection
   if (id !== shownID) { shownID = id; if (!drag) rows.querySelector('.row.on')?.scrollIntoView({ block: 'nearest' }) }
@@ -28,12 +29,13 @@ function el(tag: string, cls: string, data: Record<string, string> = {}) {
   return e
 }
 
-function row(l: Layer, b: Board) {
+function row({ l, depth, folds }: Row, b: Board) {
   const r = el('div', 'row' + (app.selection.has(l.id) ? ' on' : '') + (l.hidden ? ' off' : ''), { id: l.id })
   const name = el('span', 'name'), track = el('div', 'track')
   const words = document.createElement('span')
   words.textContent = l.name
-  name.append(icon(TYPE_ICON[l.type]), words)
+  name.style.setProperty('--depth', String(depth))
+  name.append(...(folds ? [fold(l)] : []), icon(TYPE_ICON[l.type]), words)
   const toggle = (prop: 'hidden' | 'locked', on: string, off: string, title: string) => {
     const t = el('button', 'toggle' + (l[prop] ? ' set' : ''), { toggle: prop }) as HTMLButtonElement
     t.append(icon(l[prop] ? on : off))
@@ -58,13 +60,13 @@ function row(l: Layer, b: Board) {
 
 // MARK: dragging. The rows are rebuilt as a drag goes, so the gesture belongs to their container.
 
-interface Drag { kind: string; l: Layer; x: number; y: number; time: number; moved: boolean; edits: any[]; keyTo: number }
+interface Drag { kind: string; l: Layer; x: number; y: number; time: number; moved: boolean; edits: any[]; keyTo: number; list: Layer[] }
 let drag: Drag | null = null
 
 export function startTimeline(hooks: { seek(t: number): void; pause(): void }) {
   seek = hooks.seek; pause = hooks.pause
   rows.addEventListener('pointerdown', e => {
-    if (e.button || (e.target as Element).matches('input')) return
+    if (e.button || (e.target as Element).closest('input, .fold')) return
     const t = e.target as HTMLElement, id = t.closest<HTMLElement>('.row')?.dataset.id, b = board()
     ;(document.activeElement as HTMLElement | null)?.blur()
     const l = b?.layers.find(l => l.id === id)
@@ -77,7 +79,7 @@ export function startTimeline(hooks: { seek(t: number): void; pause(): void }) {
     if (!kind) return
     const time = Number(t.dataset.time ?? 0)
     if (kind === 'key') { app.key = { layer: l.id, time }; seek(time) }
-    drag = { kind, l, x: e.clientX, y: e.clientY, time, moved: false, edits: [], keyTo: time }
+    drag = { kind, l, x: e.clientX, y: e.clientY, time, moved: false, edits: [], keyTo: time, list: kind === 'name' ? listed(b!).map(r => r.l) : [] }
     rows.setPointerCapture(e.pointerId)
   })
   rows.addEventListener('pointermove', e => {
@@ -87,7 +89,7 @@ export function startTimeline(hooks: { seek(t: number): void; pause(): void }) {
     const b = board()!, w = rows.querySelector('.track')!.getBoundingClientRect().width
     const by = quantize((e.clientX - drag.x) / w * b.duration)
     drag.edits = retime(drag, by, b)
-    if (drag.kind === 'name') drag.edits = reorder(drag, e.clientY)
+    if (drag.kind === 'name') { rewind(); drag.edits = reorder(drag, e.clientY) }
     if (drag.kind === 'key') app.key = { layer: drag.l.id, time: drag.keyTo }
     preview(drag.edits)
   })
@@ -144,8 +146,11 @@ const change0 = (l: Layer, props: any) => [{ op: 'set', layer: l.id, props }]
 function reorder(d: Drag, y: number): any[] {
   const all = [...rows.querySelectorAll<HTMLElement>('.row')], n = all.length
   const top = all[0]!.getBoundingClientRect().top, h = all[0]!.getBoundingClientRect().height
-  const at = Math.min(Math.max(Math.floor((y - top) / h), 0), n - 1)
-  return [{ op: 'order', layer: d.l.id, index: n - 1 - at }]
+  const b = board()!, at = Math.min(Math.max(Math.floor((y - top) / h), 0), n - 1)
+  // Measured against the list as it was when the drag began.
+  const target = d.list[at], from = d.list.indexOf(d.l)
+  if (!target || subtree(b, d.l).some(x => x.id === target.id)) return []
+  return dropOn(b, [d.l], target, at < from ? 'above' : 'below')
 }
 
 export function rename(l: Layer, name: HTMLElement) {

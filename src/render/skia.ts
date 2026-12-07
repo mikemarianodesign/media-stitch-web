@@ -3,8 +3,9 @@
 
 import type { Canvas, CanvasKit, Image, Paint, Paragraph, Surface, TypefaceFontProvider } from 'canvaskit-wasm'
 import { uncropped } from '../core/geometry.ts'
-import { resolve, rgba } from '../core/keyframes.ts'
-import { isVisible, type Board, type Fill, type Layer } from '../core/model.ts'
+import { scene } from '../core/frames.ts'
+import { rgba } from '../core/keyframes.ts'
+import { childIndex, isVisible, type Board, type Fill, type Layer } from '../core/model.ts'
 
 export interface Assets {
   image(layer: Layer): Image | undefined
@@ -32,6 +33,7 @@ export class Renderer {
   addFont(family: string, data: ArrayBuffer) {
     this.fonts.registerFont(data, family)
     this.families.add(family)
+    this.sizes.clear()
   }
 
   /** `scale` is pixels per board point; `at` is where the board's corner goes, on a surface that shows more than the board. */
@@ -46,19 +48,21 @@ export class Renderer {
     canvas.clipRect(bounds, this.ck.ClipOp.Intersect, false)
     if (at) canvas.drawRect(bounds, this.paint(s, '#000000', 1, 1, 0, 0))
     canvas.drawRect(bounds, this.paint(s, board.background, board.width, board.height, 0, 0))
-    for (const raw of board.layers) {
+    const all = scene(board, t, this.textSize), kids = childIndex(board.layers)
+    const inside = (id: string | null) => { for (const raw of kids.get(id) ?? []) {
       if (raw.type === 'audio' || !isVisible(raw, board, t)) continue
-      const l = resolve(raw, t)
+      const l = all.get(raw.id)!
       // While a picture is being cropped, all of it shows faintly behind the part that is kept.
-      if (raw.id === cropping) this.drawLayer(s, surface, canvas, { ...l, ...uncropped(l), opacity: 0.3, shadow: null, stroke: null, blur: 0, cornerRadius: 0 }, assets)
-      this.drawLayer(s, surface, canvas, l, assets)
-    }
+      if (raw.id === cropping) this.drawLayer(s, surface, canvas, { ...l, ...uncropped(l), opacity: 0.3, shadow: null, stroke: null, blur: 0, cornerRadius: 0 }, assets, () => {})
+      this.drawLayer(s, surface, canvas, l, assets, () => inside(l.id))
+    } }
+    inside(null)
     canvas.restore()
     surface.flush()
     s.free()
   }
 
-  private drawLayer(s: Scope, surface: Surface, canvas: Canvas, l: Layer, assets: Assets) {
+  private drawLayer(s: Scope, surface: Surface, canvas: Canvas, l: Layer, assets: Assets, contents: () => void) {
     if (l.opacity <= 0.001 || l.scale <= 0) return
     const ck = this.ck
     const [w, h] = l.size
@@ -90,6 +94,25 @@ export class Renderer {
       case 'text': this.drawText(s, canvas, l); break
       case 'ellipse': canvas.drawOval(rect, this.paint(s, l.fill, w, h, -w / 2, -h / 2)); break
       case 'rectangle': canvas.drawRRect(shape, this.paint(s, l.fill, w, h, -w / 2, -h / 2)); break
+      case 'frame': {
+        if (!l.mask) canvas.drawRRect(shape, this.paint(s, l.fill, w, h, -w / 2, -h / 2))
+        if (l.mask) canvas.saveLayer()
+        canvas.save()
+        if (l.clip) canvas.clipRRect(shape, ck.ClipOp.Intersect, true)
+        canvas.translate(-w / 2, -h / 2)
+        contents()
+        canvas.restore()
+        if (l.mask) {
+          // The contents show only as far as the fill is opaque.
+          const p = s.keep(new ck.Paint())
+          p.setBlendMode(ck.BlendMode.DstIn)
+          canvas.saveLayer(p)
+          canvas.drawRRect(shape, this.paint(s, l.fill, w, h, -w / 2, -h / 2))
+          canvas.restore()
+          canvas.restore()
+        }
+        break
+      }
       case 'image': case 'video': {
         const src = l.type === 'video' ? assets.frame(l) : undefined
         const img = src ? surface.makeImageFromTextureSource(src as unknown as TexImageSource as HTMLVideoElement, undefined, true) : l.type === 'image' ? assets.image(l) : undefined
@@ -140,6 +163,21 @@ export class Renderer {
     p.layout(l.size[0])
     b.delete()
     return p
+  }
+
+  private sizes = new Map<string, { width: number; height: number }>()
+  /** Asked for on every frame, about words that mostly stay the same. */
+  readonly textSize = (l: Layer, width: number | null) => {
+    const key = JSON.stringify([l.text, l.font, l.weight, l.fontSize, l.lineHeight, l.letterSpacing, width])
+    let m = this.sizes.get(key)
+    if (!m) {
+      const p = this.paragraph({ ...l, size: [width ?? 100_000, 1] })
+      m = { width: p.getLongestLine(), height: p.getHeight() }
+      p.delete()
+      if (this.sizes.size > 2000) this.sizes.clear()
+      this.sizes.set(key, m)
+    }
+    return m
   }
 
   /** How big the words come out, for telling an agent when they do not fit their box. */

@@ -1,7 +1,7 @@
 // Where the board is on the canvas, and how big: fitted until someone zooms or pans.
 
 import { bounds } from '../core/geometry.ts'
-import { board, now, selected } from './state.ts'
+import { board, seen, selected } from './state.ts'
 
 const stage = document.getElementById('stage')!, rect = document.getElementById('board')!
 const picker = document.getElementById('zoom') as HTMLSelectElement
@@ -43,7 +43,7 @@ export function fitSelection() {
   const ls = selected().filter(l => l.type !== 'audio')
   if (!ls.length) return fitBoard()
   view.fitted = false
-  show(bounds(ls.map(now)))
+  show(bounds(ls.map(seen)))
   place(); moved()
 }
 /** The point given, or else the middle, stays where it is. */

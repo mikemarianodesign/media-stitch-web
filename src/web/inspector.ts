@@ -1,12 +1,12 @@
 // The panel on the right: properties of what is selected, or of the board.
 
 import { animated, quantize } from '../core/keyframes.ts'
-import { BLENDS, PRESETS, layerEnd, type Fill, type Gradient, type Layer, type Prop } from '../core/model.ts'
+import { BLENDS, LAYOUT, PRESETS, layerEnd, type Layout, type Fill, type Gradient, type Layer, type Prop } from '../core/model.ts'
 import { bounds } from '../core/geometry.ts'
 import { nearest } from '../core/google.ts'
 import { chooseFont, have, weightsOf } from './fonts.ts'
 import { icon, iconButton } from './icons.ts'
-import { app, board, change, commit, doc, now, preview, rewind, selected } from './state.ts'
+import { app, board, change, commit, doc, now, preview, rewind, seen, selected, within } from './state.ts'
 import { TYPE_ICON } from './timeline.ts'
 import { toast } from './ui.ts'
 
@@ -26,7 +26,7 @@ export function inspector() {
   const l = ls[0]
   const kind = (f: Fill) => typeof f === 'string' ? 'solid' : `${f.kind}${f.colors.length}`
   const key = app.key && l?.keys.find(k => Math.abs(k.time - app.key!.time) < 0.01)
-  const next = JSON.stringify([b.id, ls.map(l => l.id), l && [l.type, kind(now(l).fill), !!l.stroke, !!l.shadow, l.revealStyle, l.freezeAt !== null, animated(l)], l ? 0 : kind(b.background), key && [app.key, Object.keys(key.values)], doc()?.boards.length])
+  const next = JSON.stringify([b.id, ls.map(l => l.id), l && [l.type, kind(now(l).fill), !!l.stroke, !!l.shadow, l.revealStyle, l.freezeAt !== null, animated(l), l.layout && [l.layout.flow, l.layout.hug], parentOf(l)?.layout?.hug], l ? 0 : kind(b.background), key && [app.key, Object.keys(key.values)], doc()?.boards.length])
   if (next === shape) { for (const r of refreshers) r(); return }
   shape = next
   refreshers = []
@@ -223,13 +223,14 @@ function layerPanel(chosen: Layer[]): HTMLElement[] {
   const l = chosen[0]!, one = chosen.length === 1
   const visual = chosen.every(l => l.type !== 'audio'), text = one && l.type === 'text', media = one && (l.type === 'video' || l.type === 'audio')
   const picture = one && (l.type === 'image' || l.type === 'video')
-  const boxy = one && ['rectangle', 'image', 'video'].includes(l.type)
+  const boxy = one && ['rectangle', 'image', 'video', 'frame'].includes(l.type)
   const out: (HTMLElement | null)[] = []
 
   const title = document.createElement('h2'), name = document.createElement('span')
   refreshers.push(() => { name.textContent = one ? first().name : `${all().length} layers` })
   const order = (to: string) => { commit(all().map(l => ({ op: 'order', layer: l.id, to }))) }
   title.append(icon(one ? TYPE_ICON[l.type] : 'dashboard'), name,
+    ...(one && l.type === 'frame' ? [iconButton('ungroup', 'Take the frame away and leave what is in it (⇧⌘G)', () => actions.ungroup())] : []),
     iconButton('flip_to_front', 'Bring forward (⌘])', () => order('forward')), iconButton('flip_to_back', 'Send backward (⌘[)', () => order('backward')),
     iconButton('content_copy', 'Duplicate (⌘D)', () => actions.duplicate()), iconButton('delete', 'Delete', () => actions.remove()))
   out.push(title)
@@ -243,16 +244,19 @@ function layerPanel(chosen: Layer[]): HTMLElement[] {
   }
 
   if (visual) {
-    /** One layer lines up with the board; several line up with each other. */
+    /** One layer lines up with what it is in; several line up with each other. */
     const align = (i: 0 | 1, at: 0 | 0.5 | 1) => {
-      const b = board()!, ls = all().filter(l => !l.locked), boxes = ls.map(l => bounds([now(l)]))
+      const b = board()!, ls = all().filter(l => !l.locked)
       if (!ls.length) return
+      // In their frame's own space if they share one, so a turned frame lines things up its own way.
+      const f = ls.every(l => l.parent === ls[0]!.parent) ? ls[0]!.parent : null, put = ls.map(l => within(seen(l), f)), boxes = put.map(l => bounds([l]))
+      const home = f ? now(b.layers.find(l => l.id === f)!).size : [b.width, b.height]
       const span = (r: { x0: number; y0: number; x1: number; y1: number }) => i ? [r.y0, r.y1] as const : [r.x0, r.x1] as const
-      const [lo, hi] = ls.length > 1 ? span(bounds(ls.map(now))) : [0, i ? b.height : b.width]
+      const [lo, hi] = ls.length > 1 ? span(bounds(put)) : [0, home[i]!]
       commit(ls.flatMap((l, n) => {
-        const [a, z] = span(boxes[n]!), center = [...now(l).center]
+        const [a, z] = span(boxes[n]!), center = [...put[n]!.center] as [number, number]
         center[i] = Math.round((center[i]! + lo + (hi - lo) * at - (a + (z - a) * at)) * 10) / 10
-        return change(l, { center })
+        return change(l, { center: f === l.parent ? center : within({ ...put[n]!, center }, l.parent).center })
       }))
     }
     const bar = document.createElement('div')
@@ -269,7 +273,26 @@ function layerPanel(chosen: Layer[]): HTMLElement[] {
     out.push(section('Layout', [bar, one && pair(edge('x', 0), edge('y', 1)), one && pair(side('W', 'Width', 0), side('H', 'Height', 1)),
       pair(num('rotate_right', 'Rotation', 'rotation'), pct('zoom_out_map', 'Scale', 'scale', 2000))]))
   }
+  const home = one ? parentOf(l) : undefined
+  if (one && home?.layout && visual) out.push(section('In its frame', [pair(
+    field('Fill width', check(() => first().fillWidth, v => set({ fillWidth: v }))), field('Fill height', check(() => first().fillHeight, v => set({ fillHeight: v }))))]))
+  if (one && l.type === 'frame') {
+    const y = () => first().layout ?? LAYOUT, write = (p: Partial<Layout>) => set({ layout: p })
+    const hug = (i: 0 | 1) => check(() => y().hug === 'both' || y().hug === (i ? 'height' : 'width'), v => {
+      const on = (a: 0 | 1) => a === i ? v : y().hug === 'both' || y().hug === (a ? 'height' : 'width')
+      // Let go of, it stays the size it was.
+      set({ size: now(first()).size, layout: { hug: on(0) ? on(1) ? 'both' : 'width' : on(1) ? 'height' : 'none' } })
+    })
+    out.push(section('Frame', [pair(field('Clip', check(() => first().clip, v => set({ clip: v }))), field('Mask', check(() => first().mask, v => set({ mask: v }))))]))
+    out.push(section('Auto layout', l.layout ? [
+      pair(box('view_column', 'Direction', choice(['row', 'column'], () => y().flow, v => write({ flow: v as any }))), box('space_bar', 'Gap', number(() => y().gap, v => write({ gap: v })))),
+      pair(box('W', 'Padding at the sides', number(() => y().padding[0], v => write({ padding: [v, y().padding[1]] }), { min: 0 })), box('H', 'Padding above and below', number(() => y().padding[1], v => write({ padding: [y().padding[0], v] }), { min: 0 }))),
+      pair(box('horizontal_distribute', 'Along it', choice(['start', 'center', 'end', 'between'], () => y().justify, v => write({ justify: v as any }))), box('padding', 'Across it', choice(['start', 'center', 'end'], () => y().align, v => write({ align: v as any })))),
+      pair(field('Hug width', hug(0)), field('Hug height', hug(1)))] : [],
+    l.layout ? minus('Remove the layout', () => unlay(first())) : plus('Arrange what is inside in a row or a column', () => lay(first()))))
+  }
   if (text) out.push(section('Text', [
+    box('fit_width', 'Box', choice(['box', 'width', 'height'], () => first().fit, v => set(v === 'width' ? { fit: v } : { fit: v, size: now(first()).size }), s => ({ box: 'Fixed size', width: 'As wide as the words', height: 'As tall as the words' })[s]!)),
     box('text_fields', 'Font', fontButton(() => first().font, async family => { try { await have(family) } catch (e) { return toast((e as Error).message) } set({ font: family, weight: nearest(weightsOf(family), first().weight) }) })),
     pair(box('format_size', 'Size', number(() => cur().fontSize, v => set({ fontSize: v }), { min: 4, max: 800 }), diamond('fontSize')), box('B', 'Weight', choice(() => weightsOf(first().font).map(String), () => String(first().weight), v => set({ weight: Number(v) })))),
     pair(box('format_line_spacing', 'Line height', number(() => first().lineHeight, v => set({ lineHeight: v }), { min: 0.5, max: 3, step: 0.05 })), box('format_letter_spacing', 'Letter spacing (% of size)', number(() => first().letterSpacing, v => set({ letterSpacing: v }), { min: -20, max: 100 }))),
@@ -301,7 +324,7 @@ function layerPanel(chosen: Layer[]): HTMLElement[] {
   if (visual) out.push(section('Appearance', [
     pair(pct('opacity', 'Opacity', 'opacity'), num('blur_circular', 'Blur', 'blur', { min: 0 })),
     pair(box('contrast', 'Blend mode', choice([...BLENDS], () => first().blend, v => set({ blend: v }))), boxy ? num('rounded_corner', 'Corner radius', 'cornerRadius', { min: 0 }) : null)]))
-  if (one && (l.type === 'rectangle' || l.type === 'ellipse')) out.push(section('Fill', fillFields(() => cur().fill, f => edits({ fill: f })), diamond('fill')))
+  if (one && (l.type === 'rectangle' || l.type === 'ellipse' || l.type === 'frame')) out.push(section('Fill', fillFields(() => cur().fill, f => edits({ fill: f })), diamond('fill')))
   if (one && visual && !text) out.push(section('Stroke', l.stroke ? [
     colour(() => first().stroke?.color ?? '#000000', v => edits({ stroke: { ...first().stroke, color: v } })),
     pair(box('line_weight', 'Stroke width', number(() => first().stroke?.width ?? 0, v => set({ stroke: { ...first().stroke, width: v } }), { min: 0 })))] : [],
@@ -314,7 +337,23 @@ function layerPanel(chosen: Layer[]): HTMLElement[] {
   out.push(section('Time', [pair(box('first_page', 'Appears at (seconds)', number(() => first().start, v => set({ start: v }), { min: 0, step: 0.1 })), box('last_page', 'Ends at (seconds)', number(() => layerEnd(first(), board()!), v => set({ end: v }), { min: 0, step: 0.1 })))]))
   return out.filter(x => x !== null)
 }
-export const actions = { duplicate() {}, remove() {}, crop() {} }
+export const actions = { duplicate() {}, remove() {}, crop() {}, group() {}, ungroup() {} }
+
+const parentOf = (l: Layer) => l.parent ? board()?.layers.find(f => f.id === l.parent) : undefined
+/** A layout begins as close as it can come to how things already are. */
+function lay(f: Layer) {
+  const ks = board()!.layers.filter(k => k.parent === f.id && k.type !== 'audio'), c = ks.map(k => now(k).center)
+  const spread = (i: 0 | 1) => c.length ? Math.max(...c.map(p => p[i])) - Math.min(...c.map(p => p[i])) : 0
+  const i = spread(1) > spread(0) ? 1 : 0, order = ks.toSorted((a, b) => now(a).center[i] - now(b).center[i])
+  commit([{ op: 'set', layer: f.id, props: { layout: { flow: i ? 'column' : 'row', hug: ks.length ? 'both' : 'none' } } },
+    ...ks.filter(k => k.type === 'text').map(k => ({ op: 'set', layer: k.id, props: { fit: 'width' } })),
+    ...(ks.length > 1 ? [{ op: 'place', layers: order.map(k => k.id), in: f.id }, ...order.slice(1).map((k, n) => ({ op: 'place', layers: [k.id], after: order[n]!.id }))] : [])])
+}
+/** Without it, everything stays where it had put them. */
+function unlay(f: Layer) {
+  const ks = board()!.layers.filter(k => k.parent === f.id && k.type !== 'audio')
+  commit([{ op: 'set', layer: f.id, props: { layout: null, size: now(f).size } }, ...ks.map(k => ({ op: 'set', layer: k.id, time: app.time, props: { center: now(k).center, size: now(k).size } }))])
+}
 
 // MARK: the board
 
