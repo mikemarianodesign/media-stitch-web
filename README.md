@@ -5,6 +5,7 @@
 <p align="center">A free, open source editor for reels, ads and animated posts that runs on your own computer.</p>
 
 <p align="center">
+  <a href="#features">Features</a> ·
   <a href="#get-started">Get started</a> ·
   <a href="#what-to-ask-for">What to ask for</a> ·
   <a href="#edit-it-yourself">Edit it yourself</a> ·
@@ -12,9 +13,9 @@
   <a href="#questions">Questions</a>
 </p>
 
-> *Make a square post for Night Owl Coffee. They're now open till 2 am. Give it an owl.*
+[![An animated tour of Media Stitch Web: describe a post and an agent builds it, then background removal, recoloring, green screen, filters, fonts, sizes and the editor](docs/showcase.webp)](docs/showcase.mp4)
 
-![An agent building an animated owl poster, layer by layer, in the editor](docs/building.gif)
+<p align="center"><i>An AI agent made this video with Media Stitch Web. <a href="docs/showcase.mp4">Watch it with sound.</a></i></p>
 
 - **Your agent does the work.** It makes layers, animates them, looks at the result and fixes what's wrong.
 - **You can step in any time.** It's a real editor with layers, a timeline and keyframes. You and the agent work on the same file, and everything can be undone.
@@ -23,6 +24,56 @@
 
 > [!NOTE]
 > This is an early version. Expect rough edges, and please [report them](https://github.com/mikemarianodesign/media-stitch-web/issues).
+
+## Features
+
+**AI agents**
+
+- Works with Claude Code, Cursor, VS Code or any agent that can use MCP tools
+- The agent makes layers, animates them, and looks at screenshots of its work
+- A built-in guide to pacing, motion and layout, which you can edit
+- Critiques any finished video: readability, pacing, empty frames, loudness
+- Each change it makes is one undo step
+
+**Pictures and video**
+
+- Remove a photo's background
+- Take out a green screen, or any plain color
+- Filters: vivid, warm, cool, faded, dramatic and noir
+- Exposure, contrast, saturation, warmth and hue
+- Tint a picture, or recolor a one-color logo
+- Crop, and animate the crop for a slow push-in
+- Trim, split, speed up, slow down or freeze video
+
+**Text**
+
+- All of Google Fonts, about 1,950 families, plus your own font files
+- Reveal it by letter, word or line: fade, rise, blur, pop or typewriter
+- Boxes that grow to fit the words
+
+**Design**
+
+- Text, rectangles, ellipses, pictures, video and sound
+- Frames that group, clip, or mask with a soft fade
+- Auto layout, for buttons and cards that fit what's in them
+- Gradients, strokes, shadows, blur, rounded corners and blend modes
+- Align, snap, lock, hide and reorder layers
+- Copy and paste between boards, files and other apps
+
+**Animation**
+
+- A timeline with keyframes for position, size, rotation, color, opacity, blur, crop, volume and more
+- Easing, including snap, overshoot, bounce and elastic
+- Copy one layer's animation to others
+- Music and sound, mixed into the video, with volume you can animate
+
+**Boards and export**
+
+- Vertical (9:16), portrait (4:5), square (1:1) and wide (16:9)
+- Several boards side by side in one file
+- MP4 video at 30 frames a second, with sound
+- PNG or JPEG of any moment
+- Files are plain folders, so they work with Git, iCloud and Dropbox
 
 ## Made with it
 
@@ -95,6 +146,10 @@ Instead of step 2, the plugin connects the app and adds a `reel` skill, so you c
 </details>
 
 ## What to ask for
+
+> *Make a square post for Night Owl Coffee. They're now open till 2 am. Give it an owl.*
+
+![An agent building an animated owl poster, layer by layer, in the editor](docs/building.gif)
 
 Say where your files are, and your agent will use them.
 
@@ -198,7 +253,7 @@ Settings also has the default shape for new files, your fonts, and a switch to k
 
 **Does it cost anything?** The app is free. Your AI agent may have its own cost.
 
-**Does it upload my files?** The app doesn't. The only thing it goes online for is fonts: opening the font menu or using a Google font asks Google for it. Your agent sees screenshots of what it's making, and its provider handles those as it handles the rest of your chat.
+**Does it upload my files?** The app doesn't. It goes online for two things: fonts, which come from Google when you open the font menu or use one, and the background remover, which is downloaded from Hugging Face and npm the first time you use it. Your agent sees screenshots of what it's making, and its provider handles those as it handles the rest of your chat.
 
 **Can I use it without an agent?** Yes. Everything in [Edit it yourself](#edit-it-yourself) works on its own.
 
@@ -245,4 +300,4 @@ Each video is a folder with a `project.json` and its `media/`, so it works in Gi
 
 ## License
 
-[MIT](LICENSE). Icons are [Material Symbols](https://fonts.google.com/icons) by Google, under the [Apache License 2.0](src/web/icons/LICENSE). The On the Run art shown above belongs to its owner and isn't covered by the MIT license.
+[MIT](LICENSE). Icons are [Material Symbols](https://fonts.google.com/icons) by Google, under the [Apache License 2.0](src/web/icons/LICENSE). The On the Run art shown above, including in the video, belongs to its owner and isn't covered by the MIT license.
