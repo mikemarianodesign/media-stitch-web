@@ -1,7 +1,8 @@
 // Screenshots and MP4s, drawn by the same renderer as the canvas.
 
 import type { Surface } from 'canvaskit-wasm'
-import { AudioBufferSource, BufferTarget, CanvasSource, Mp4OutputFormat, Output, QUALITY_HIGH, QUALITY_VERY_HIGH, getFirstEncodableAudioCodec, getFirstEncodableVideoCodec } from 'mediabunny'
+import { AudioBufferSource, BufferTarget, CanvasSource, Mp4OutputFormat, Output, Quality, getFirstEncodableAudioCodec, getFirstEncodableVideoCodec } from 'mediabunny'
+import { master } from '../core/critique.ts'
 import { FPS, isVisible, type Board } from '../core/model.ts'
 import { scene } from '../core/frames.ts'
 import type { Renderer } from '../render/skia.ts'
@@ -55,7 +56,7 @@ function warnings(r: Renderer, board: Board, times: number[]): string[] {
   return [...out]
 }
 
-export async function exportVideo(r: Renderer, media: Media, board: Board, progress: (f: number) => void): Promise<ArrayBuffer> {
+export async function exportVideo(r: Renderer, media: Media, board: Board, progress: (f: number) => void, asMixed = false): Promise<ArrayBuffer> {
   await media.loadImages(board)
   // H.264 needs even sides.
   const w = board.width & ~1, h = board.height & ~1
@@ -63,12 +64,13 @@ export async function exportVideo(r: Renderer, media: Media, board: Board, progr
   if (!codec) throw new Error('This browser cannot encode video; use Chrome or Edge')
   const s = sized(r, w, h)
   const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target: new BufferTarget() })
-  const video = new CanvasSource(canvas, { codec, quality: QUALITY_VERY_HIGH, keyFrameInterval: 2 })
+  const video = new CanvasSource(canvas, { codec, quality: new Quality('high'), keyFrameInterval: 2 })
   output.addVideoTrack(video, { frameRate: FPS })
 
   const mix = await mixdown(media, board)
+  if (mix && !asMixed) master(Array.from({ length: mix.numberOfChannels }, (_, i) => mix.getChannelData(i)))
   const audioCodec = mix && await getFirstEncodableAudioCodec(['aac', 'opus'], { numberOfChannels: 2, sampleRate: 48000 })
-  const audio = audioCodec ? new AudioBufferSource({ codec: audioCodec, quality: QUALITY_HIGH }) : null
+  const audio = audioCodec ? new AudioBufferSource({ codec: audioCodec, quality: new Quality('high') }) : null
   if (audio) output.addAudioTrack(audio)
   try {
     await output.start()

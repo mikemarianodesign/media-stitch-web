@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { RATE, Watcher, loudness, onsets } from '../src/core/critique.ts'
+import { RATE, Watcher, loudness, master, onsets } from '../src/core/critique.ts'
 import { TOPICS, guide, type Topic } from '../src/server/guide.ts'
 
 /** Left half one grey and right half another, shifted a little to move. */
@@ -38,4 +38,17 @@ test('a sound is found where it starts', () => {
 })
 test('every guide topic has its page', async () => {
   for (const t of Object.keys(TOPICS) as Topic[]) assert.match(await guide(t), /^# /)
+})
+test('a mix is brought to -14 LUFS with its peaks held', () => {
+  const mix = (g: number) => [0, 1].map(() => Float32Array.from({ length: 48000 * 6 }, (_, i) => g * (Math.sin(i / 20) * 0.1 + (i % 24000 < 400 ? Math.sin(i / 3) * 0.9 : 0))))
+  for (const g of [0.4, 1.5]) {
+    const x = mix(g)
+    master(x)
+    const r = loudness(x)
+    assert.ok(Math.abs(r.lufs + 14) < 0.5, String(r.lufs))
+    assert.ok(r.peak <= -1.49, String(r.peak))
+  }
+  const quiet = mix(0.0005), was = quiet[0]!.slice()
+  master(quiet)
+  assert.deepEqual(quiet[0], was)
 })

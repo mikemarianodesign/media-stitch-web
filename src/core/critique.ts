@@ -121,6 +121,39 @@ function filter(x: Float32Array, b: [number, number, number], a: [number, number
   return y
 }
 
+/** Bring 48 kHz channels, in place, to -14 LUFS with no peak over -1.5 dB (encoding adds a little). Near silence is left alone, and nothing is raised past recognition. */
+export function master(channels: Float32Array[], target = -14, ceiling = -1.5) {
+  const was = loudness(channels)
+  if (was.lufs < -50) return
+  const raw = channels.map(c => c.slice())
+  let up = Math.min(target - was.lufs, 18)
+  // Holding the peaks down takes some loudness with it, so look again.
+  for (let round = 0; round < 6; round++) {
+    const gain = 10 ** (up / 20)
+    raw.forEach((c, n) => { const out = channels[n]!; for (let i = 0; i < c.length; i++) out[i] = c[i]! * gain })
+    limit(channels, 10 ** (ceiling / 20))
+    const short = target - loudness(channels).lufs
+    if (Math.abs(short) < 0.2 || up >= 18) break
+    up = Math.min(up + short, 18)
+  }
+}
+/** Turned down for the length of a peak: easing in over 5 ms and out over 100. */
+function limit(channels: Float32Array[], most: number) {
+  const STEP = 48, n = channels[0]!.length, blocks = Math.ceil(n / STEP), g = new Float32Array(blocks + 1).fill(1)
+  // A gain at every edge between blocks, low enough for both sides of it.
+  for (let i = 0; i < n; i++) {
+    let a = 0
+    for (const c of channels) a = Math.max(a, Math.abs(c[i]!))
+    if (a <= most) continue
+    const k = Math.floor(i / STEP), v = most / a
+    if (v < g[k]!) g[k] = v
+    if (v < g[k + 1]!) g[k + 1] = v
+  }
+  for (let k = blocks - 1; k >= 0; k--) g[k] = Math.min(g[k]!, 1 - (1 - g[k + 1]!) * 0.6)
+  for (let k = 1; k <= blocks; k++) g[k] = Math.min(g[k]!, 1 - (1 - g[k - 1]!) * 0.97)
+  for (const c of channels) for (let i = 0; i < n; i++) { const k = Math.floor(i / STEP), f = i % STEP / STEP; c[i] = c[i]! * (g[k]! * (1 - f) + g[k + 1]! * f) }
+}
+
 /** Where sounds start: sudden rises in energy, treble first. */
 export function onsets(x: Float32Array, rate = 48000): number[] {
   const HOP = 240

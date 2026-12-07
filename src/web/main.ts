@@ -536,7 +536,7 @@ async function job(m: any) {
       await fetch(`/api/result/${m.id}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: await picture(renderer, media, b, m.time, m.format, m.scale) })
     } else {
       pause()
-      const mp4 = await exportVideo(renderer, media, b, f => toast(`Exporting ${b.name}: ${Math.round(f * 100)}%`, true))
+      const mp4 = await exportVideo(renderer, media, b, f => toast(`Exporting ${b.name}: ${Math.round(f * 100)}%`, true), m.asMixed)
       await fetch(`/api/result/${m.id}`, { method: 'POST', headers: { 'content-type': 'video/mp4' }, body: mp4 })
       toast(`Exported ${b.name}`)
     }

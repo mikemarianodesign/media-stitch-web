@@ -142,8 +142,8 @@ fill and background are a hex colour or {colors:[...], stops?, angle (0 right, 9
   const report = (j: { id: string; path?: string; said?: string; error?: string }) =>
     text(j.path ? `Exported to ${j.path}` : j.said ?? (j.error ? `Failed: ${j.error}` : `Still working. Call job_status {"job":"${j.id}"}`))
 
-  tool('export', 'Export a board as an MP4, or one moment of it as a PNG or JPEG. A long one replies with a job id. Give a name to keep the last export, such as "Launch v2".',
-    { board: boardRef, name: z.string().optional(), format: z.enum(FORMATS).optional().describe('Default mp4.'), time: z.number().min(0).optional().describe('For a picture: seconds. Default: the board\'s last moment.'), scale: z.number().min(0.25).max(3).optional().describe('For a picture: 2 is twice the pixels. Default 1.') }, async a =>
+  tool('export', 'Export a board as an MP4, its sound brought to -14 LUFS with safe peaks, or one moment of it as a PNG or JPEG. A long one replies with a job id. Give a name to keep the last export, such as "Launch v2".',
+    { board: boardRef, name: z.string().optional(), format: z.enum(FORMATS).optional().describe('Default mp4.'), time: z.number().min(0).optional().describe('For a picture: seconds. Default: the board\'s last moment.'), scale: z.number().min(0.25).max(3).optional().describe('For a picture: 2 is twice the pixels. Default 1.'), asMixed: z.boolean().optional().describe('Leave the loudness as it is.') }, async a =>
       [report(await page.wait(page.export(doc(), store.project!, board(doc(), a.board), a), 45))])
 
   tool('remove_background', 'Cut what a photo is of out of it, with no green screen needed. Pictures only. The first ever takes a few minutes, to download what does it, and may reply with a job id. set cutoutOn: false puts the background back.', { layer: z.string() }, async a => { doc(); return [report(await page.wait(page.cutout(a.layer), 45))] })
