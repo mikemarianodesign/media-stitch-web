@@ -7,27 +7,38 @@
 <link rel="stylesheet" href="/src/web/style.css">
 <body>
   <header>
-    <select id="files" aria-label="File"></select>
-    <button id="new">New</button>
+    <span class="file" data-icon="folder_open"><select id="files" aria-label="File"></select></span>
+    <button id="new" class="plain" data-icon="note_add" title="New file"></button>
+    <span class="rule"></span>
     <nav id="boards"></nav>
     <span class="grow"></span>
-    <span class="tools"><button data-add="text" title="Add text (T)">Text</button><button data-add="rectangle" title="Add a rectangle (R)">Rectangle</button><button data-add="ellipse" title="Add an ellipse (O)">Ellipse</button><button id="media" title="Add a picture, video or sound. You can also drop files on the canvas.">Media</button></span>
-    <span class="grow"></span>
-    <button id="undo" title="Undo (⌘Z)">Undo</button>
-    <button id="redo" title="Redo (⇧⌘Z)">Redo</button>
-    <button id="export" class="primary">Export MP4</button>
+    <button id="undo" class="plain" data-icon="undo" title="Undo (⌘Z)"></button>
+    <button id="redo" class="plain" data-icon="redo" title="Redo (⇧⌘Z)"></button>
+    <span class="rule"></span>
+    <button id="connect" data-icon="smart_toy">Connect agent</button>
+    <button id="export" class="primary" data-icon="download" title="Export this board as an MP4">Export</button>
   </header>
   <main id="stage">
     <canvas id="canvas"></canvas>
     <svg id="overlay"></svg>
     <div id="editor" hidden><div id="words" contenteditable="plaintext-only" spellcheck="false"></div></div>
-    <p id="empty" hidden>No file yet. Press <b>New</b>, or ask your agent to make something.</p>
+    <p id="empty" hidden>No file yet. Press <b>New file</b>, or ask your agent to make something.</p>
     <p id="toast" hidden></p>
+    <div id="tools" role="toolbar" aria-label="Add">
+      <button class="plain" data-add="text" data-icon="title" title="Text (T)"></button>
+      <button class="plain" data-add="rectangle" data-icon="crop_square" title="Rectangle (R)"></button>
+      <button class="plain" data-add="ellipse" data-icon="circle" title="Ellipse (O)"></button>
+      <button class="plain" id="media" data-icon="add_photo_alternate" title="Picture, video or sound. You can also drop files on the canvas."></button>
+      <span class="rule"></span>
+      <button class="plain" id="crop" data-icon="crop" title="Crop (C)"></button>
+      <button class="plain" id="split" data-icon="content_cut" title="Split at the playhead (S)"></button>
+      <button class="plain" id="freeze" data-icon="ac_unit" title="Freeze this video frame for a second (F)"></button>
+    </div>
   </main>
   <aside id="inspector"></aside>
   <section id="timeline">
-    <div id="transport"><button id="play" title="Play or pause (Space)">Play</button><button id="record" title="While this is on, changes become keyframes at the playhead">Animate</button><button id="split" title="Cut the selected layers at the playhead (S)">Split</button><button id="freeze" title="Hold this frame of the selected video for a second (F)">Freeze</button><output id="clock"></output><span class="grow"></span><code id="connect" title="Click to copy"></code></div>
-    <div id="ruler"><i id="head"></i></div>
+    <div id="transport"><button id="start" class="plain" data-icon="skip_previous" title="Back to the start"></button><button id="play" class="plain" data-icon="play_arrow" title="Play or pause (Space)"></button><button id="record" data-icon="animation" title="While this is on, changes become keyframes at the playhead">Animate</button><output id="clock"></output></div>
+    <div id="ruler"><div id="ticks"></div><i id="head"></i></div>
     <div id="rows"></div>
   </section>
   <dialog id="newfile"><form method="dialog">

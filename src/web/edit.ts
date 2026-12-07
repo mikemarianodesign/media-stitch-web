@@ -61,7 +61,7 @@ let drag: Drag | null = null
 
 export function startEditing(pause: () => void) {
   stage.addEventListener('pointerdown', e => {
-    if (e.button || editor.contains(e.target as Node)) return
+    if (e.button || editor.contains(e.target as Node) || (e.target as Element).closest('#tools')) return
     ;(document.activeElement as HTMLElement | null)?.blur()
     finishTyping()
     pause()
@@ -110,6 +110,7 @@ export function startEditing(pause: () => void) {
   stage.addEventListener('pointercancel', () => end(false))
   addEventListener('keydown', e => { if (e.key === 'Escape' && drag) { end(false); e.stopImmediatePropagation() } }, true)
   stage.addEventListener('dblclick', e => {
+    if ((e.target as Element).closest('#tools')) return
     const hit = pick(point(e))
     if (app.cropping) { app.cropping = null; changed(); return }
     if (hit?.type === 'image' || hit?.type === 'video') { select([hit.id]); crop() }

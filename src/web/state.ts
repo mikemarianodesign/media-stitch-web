@@ -50,6 +50,14 @@ export function arrived(doc: Doc | null, rev: number, tag?: string) {
 export function preview(edits: any[]) { live = edits; recompute() }
 export function drop() { if (live.length) { live = []; recompute() } }
 
+/** The document without the drag, so the next step of one is measured from where it began. */
+export function rewind() {
+  if (!live.length) return
+  live = []
+  const extra = sent.flatMap(s => s.edits)
+  shown = app.base && extra.length ? applyEdits(app.base, extra).doc : app.base
+}
+
 /** One call is one undo step. */
 export async function commit(edits: any[]): Promise<string[]> {
   live = []

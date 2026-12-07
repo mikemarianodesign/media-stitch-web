@@ -4,6 +4,7 @@ import { quantize } from '../core/keyframes.ts'
 import { PRESETS, isVisible, layerEnd, sourceTime, type Board, type Doc } from '../core/model.ts'
 import { Renderer } from '../render/skia.ts'
 import { crop, finishTyping, overlay, point, startEditing, type } from './edit.ts'
+import { icon, setIcon } from './icons.ts'
 import { actions, inspector, setFonts } from './inspector.ts'
 import { Media, clips } from './media.ts'
 import { exportVideo, screenshot } from './output.ts'
@@ -33,7 +34,7 @@ let scale = 1
 function fit() {
   const b = board(); if (!b) return
   const box = $('stage').getBoundingClientRect()
-  const k = Math.max(Math.min((box.width - 40) / b.width, (box.height - 40) / b.height), 0.02)
+  const k = Math.max(Math.min((box.width - 40) / b.width, (box.height - 116) / b.height), 0.02)
   const w = Math.max(Math.round(b.width * k * devicePixelRatio), 1), h = Math.max(Math.round(b.height * k * devicePixelRatio), 1)
   if (!surface || canvas.width !== w || canvas.height !== h) {
     surface?.delete()
@@ -50,7 +51,7 @@ function draw() {
   if (visible && surface) renderer.drawBoard(surface, visible, app.time, media.assets(frames), scale, app.playing ? null : app.cropping)
   if (b) {
     $('clock').textContent = `${app.time.toFixed(2)} / ${b.duration.toFixed(2)} s`
-    $('head').style.left = app.time / b.duration * 100 + '%'
+    $('timeline').style.setProperty('--head', app.time / b.duration * 100 + '%')
   }
 }
 new ResizeObserver(() => { fit(); overlay() }).observe($('stage'))
@@ -89,7 +90,7 @@ async function play() {
   const b = board(); if (!b || app.playing) return
   app.playing = true
   const mine = ++run
-  $('play').textContent = 'Pause'
+  setIcon($('play'), 'pause')
   finishTyping()
   overlay()
   if (app.time >= b.duration - 0.05) app.time = 0
@@ -134,7 +135,7 @@ function pause() {
   app.playing = false; run++
   for (const n of nodes) { try { n.stop() } catch { /* not started */ } }
   nodes = []
-  $('play').textContent = 'Play'
+  setIcon($('play'), 'play_arrow')
   seek(app.time)
 }
 
@@ -148,11 +149,12 @@ function boards() {
   if ($('boards').dataset.key === key) return
   $('boards').dataset.key = key
   $('boards').replaceChildren(...(d ? [...d.boards.map(x => { const el = tab(x.name, () => go(x.id)); el.ariaPressed = String(x.id === b?.id); return el }),
-    Object.assign(tab('+ Board', async () => {
+    Object.assign(tab('', async () => {
       const now = board()!, preset = Object.entries(PRESETS).find(([, [w, h]]) => w === now.width && h === now.height)?.[0] ?? '9:16'
       const [id] = await commit([{ op: 'addBoard', preset }])
       if (id) go(id)
-    }), { title: 'Add a board' })] : []))
+    }), { title: 'Add a board', ariaLabel: 'Add a board', className: 'plain' })] : []))
+  if (d) $('boards').lastElementChild!.append(icon('add'))
 }
 
 let size = ''
@@ -160,10 +162,36 @@ onChange(() => {
   const b = board(), next = `${b?.id} ${b?.width} ${b?.height}`
   if (next !== size) { size = next; fit() } else draw()
   if (app.playing) return
-  boards(); overlay(); timeline(); inspector()
+  boards(); overlay(); timeline(); inspector(); ticks(); tools()
   $('record').classList.toggle('on', app.recording)
   document.body.classList.toggle('recording', app.recording)
 }, s => toast(s))
+
+/** Seconds along the ruler, as many as there is room to read. */
+function ticks() {
+  const b = board(), el = $('ticks'), width = $('ruler').clientWidth
+  if (!b || !width) return
+  const step = [0.5, 1, 2, 5, 10, 15, 30, 60].find(s => s / b.duration * width > 44) ?? 120, key = `${step} ${b.duration}`
+  if (el.dataset.key === key) return
+  el.dataset.key = key
+  el.replaceChildren(...Array.from({ length: Math.ceil(b.duration / step - 1e-6) }, (_, i) => {
+    const t = document.createElement('span')
+    t.style.left = i * step / b.duration * 100 + '%'
+    t.textContent = `${i * step}s`
+    return t
+  }))
+}
+new ResizeObserver(ticks).observe($('ruler'))
+
+function tools() {
+  const l = selected(), b = board()!, inside = l.filter(l => b && app.time > l.start && app.time < layerEnd(l, b))
+  const set = (id: string, on: boolean) => { $<HTMLButtonElement>(id).disabled = !on }
+  set('crop', l.length === 1 && !l[0]!.locked && ['image', 'video'].includes(l[0]!.type))
+  set('split', inside.length > 0)
+  set('freeze', inside.some(l => l.type === 'video'))
+  $('crop').ariaPressed = String(!!app.cropping)
+  $('record').ariaPressed = String(app.recording)
+}
 
 async function files() {
   const list: { name: string }[] = await (await fetch('/api/files')).json()
@@ -239,6 +267,7 @@ async function cut(op: 'split' | 'freeze') {
   const ids = await commit(ls.map(l => ({ op, layer: l.id, time: app.time })))
   if (ids.length) { select(ids); settle() }
 }
+$('crop').onclick = crop
 $('split').onclick = () => cut('split')
 $('freeze').onclick = () => cut('freeze')
 actions.crop = crop
@@ -256,6 +285,7 @@ actions.remove = () => {
   }
 }
 
+$('start').onclick = () => { pause(); seek(0) }
 $('play').onclick = () => (app.playing ? pause() : play())
 $('record').onclick = () => { app.recording = !app.recording; changed() }
 $('undo').onclick = () => post('/api/undo')
@@ -267,8 +297,9 @@ $('export').onclick = async () => {
   const j = await post('/api/export', { board: b.id }).catch(e => ({ error: e.message }))
   toast(j.error ?? `Saved ${j.path}`)
 }
-$('connect').textContent = `claude mcp add --transport http media-stitch-web ${location.origin}/mcp`
-$('connect').onclick = () => navigator.clipboard.writeText($('connect').textContent!).then(() => toast('Copied'))
+const command = `claude mcp add --transport http media-stitch-web ${location.origin}/mcp`
+$('connect').title = `Copies: ${command}`
+$('connect').onclick = () => navigator.clipboard.writeText(command).then(() => toast('Copied. Paste it in a terminal to connect Claude Code.'), () => toast(command, true))
 
 addEventListener('keydown', e => {
   // A field being typed in has its own undo, delete and arrows.

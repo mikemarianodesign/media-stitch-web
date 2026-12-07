@@ -2,7 +2,10 @@
 
 import { animated, quantize } from '../core/keyframes.ts'
 import { BLENDS, PRESETS, layerEnd, type Fill, type Gradient, type Layer, type Prop } from '../core/model.ts'
-import { app, board, change, commit, doc, now, preview, selected } from './state.ts'
+import { bounds } from '../core/geometry.ts'
+import { icon, iconButton } from './icons.ts'
+import { app, board, change, commit, doc, now, preview, rewind, selected } from './state.ts'
+import { TYPE_ICON } from './timeline.ts'
 
 const panel = document.getElementById('inspector')!
 export let fonts: string[] = []
@@ -32,21 +35,53 @@ export function inspector() {
 
 // MARK: controls
 
-function section(title: string, ...kids: (HTMLElement | null)[]) {
-  const s = document.createElement('section'), h = document.createElement('h3')
-  h.textContent = title
-  s.append(h, ...kids.filter(k => k !== null))
+function section(title: string, kids: (HTMLElement | null | false)[], ...actions: (HTMLElement | null)[]) {
+  const s = document.createElement('section'), h = document.createElement('h3'), t = document.createElement('span')
+  t.textContent = title
+  h.append(t, ...actions.filter(k => k !== null))
+  s.append(h, ...kids.filter(k => k instanceof HTMLElement))
   return s
 }
 function field(label: string, control: HTMLElement, extra?: HTMLElement | null) {
   const f = document.createElement('label')
+  f.className = 'field'
   const s = document.createElement('span')
   s.textContent = label
   f.append(s, control)
   if (extra) f.append(extra)
   return f
 }
-const pair = (...kids: HTMLElement[]) => { const d = document.createElement('div'); d.className = 'pair'; d.append(...kids); return d }
+/** A value with a letter or an icon in front. Dragging that sideways changes a number. */
+function box(glyph: string, tip: string, control: HTMLElement, extra?: HTMLElement | null) {
+  const f = document.createElement('div'), g = glyph.length === 1 ? document.createElement('i') : icon(glyph)
+  f.className = 'box'
+  if (glyph.length === 1) g.textContent = glyph
+  g.classList.add('glyph')
+  g.title = tip
+  control.ariaLabel = tip
+  f.append(g, control)
+  if (extra) f.append(extra)
+  const drag = scrubs.get(control)
+  if (drag) { g.classList.add('scrub'); drag(g) }
+  else g.onclick = () => control.focus()
+  return f
+}
+const pair = (...kids: (HTMLElement | null)[]) => { const d = document.createElement('div'); d.className = 'pair'; d.append(...kids.filter(k => k !== null)); return d }
+const plus = (tip: string, run: () => void) => iconButton('add', tip, run), minus = (tip: string, run: () => void) => iconButton('remove', tip, run)
+
+function segments(options: [value: string, icon: string, tip: string][], read: () => string, write: (v: string) => void) {
+  const d = document.createElement('div')
+  d.className = 'segments'
+  const all = options.map(([v, i, tip]) => iconButton(i, tip, () => write(v)))
+  refreshers.push(() => all.forEach((b, n) => { b.ariaPressed = String(options[n]![0] === read()) }))
+  d.append(...all)
+  return d
+}
+
+/** While a number is being dragged its edits are shown and not sent. */
+let scrubbing = false
+const send = (edits: any[]) => { scrubbing ? preview(edits) : void commit(edits) }
+const scrubs = new WeakMap<HTMLElement, (g: HTMLElement) => void>()
 
 function number(read: () => number, write: (v: number) => void, o: { min?: number; max?: number; step?: number } = {}) {
   const i = document.createElement('input')
@@ -60,6 +95,19 @@ function number(read: () => number, write: (v: number) => void, o: { min?: numbe
     i.value = String(round(read()))
   }
   i.onkeydown = e => { if (e.key === 'Enter') i.blur(); if (e.key === 'Escape') { i.value = String(round(read())); i.blur() } }
+  scrubs.set(i, g => {
+    let from = 0, x = 0, last = 0, on = false
+    const to = (v: number, live: boolean) => { rewind(); scrubbing = live; write(v); scrubbing = false }
+    g.onpointerdown = e => { if (e.button) return; e.preventDefault(); (document.activeElement as HTMLElement | null)?.blur(); on = true; from = last = round(read()); x = e.clientX; g.setPointerCapture(e.pointerId) }
+    g.onpointermove = e => {
+      if (!on) return
+      const step = (o.step ?? 1) * (e.shiftKey ? 10 : 1)
+      const v = Math.min(Math.max(round(from + Math.round((e.clientX - x) / 2) * step), o.min ?? -1e6), o.max ?? 1e6)
+      if (v !== last) to(last = v, true)
+    }
+    g.onpointerup = () => { if (!on) return; on = false; last !== from ? to(last, false) : (i.focus(), i.select()) }
+    g.onpointercancel = () => { if (!on) return; on = false; rewind(); preview([]) }
+  })
   refreshers.push(() => { if (document.activeElement !== i) i.value = String(round(read())) })
   return i
 }
@@ -88,14 +136,14 @@ function button(text: string, run: () => void) {
   return b
 }
 /** A swatch and a hex. The swatch cannot show alpha, so it keeps whatever the hex says. */
-function colour(read: () => string, write: (v: string) => any[]) {
+function colour(read: () => string, write: (v: string) => any[], extra?: HTMLElement) {
   const d = document.createElement('div'), sw = document.createElement('input'), hex = document.createElement('input')
   d.className = 'colour'
   sw.type = 'color'
   const solid = () => { const h = read().replace('#', ''); return '#' + (h.length <= 4 ? [...h.slice(0, 3)].map(c => c + c).join('') : h.slice(0, 6)) }
   const alpha = () => { const h = read().replace('#', ''); return h.length === 8 ? h.slice(6) : h.length === 4 ? h[3]! + h[3]! : '' }
-  sw.oninput = () => preview(write(sw.value + alpha()))
-  sw.onchange = () => commit(write(sw.value + alpha()))
+  sw.oninput = () => { rewind(); preview(write(sw.value + alpha())) }
+  sw.onchange = () => { rewind(); commit(write(sw.value + alpha())) }
   hex.onchange = () => {
     if (/^#?([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(hex.value)) commit(write('#' + hex.value.replace('#', '')))
     else hex.value = read()
@@ -104,24 +152,31 @@ function colour(read: () => string, write: (v: string) => any[]) {
   hex.spellcheck = false
   hex.ariaLabel = 'Hex'
   refreshers.push(() => { sw.value = solid(); if (document.activeElement !== hex) hex.value = read() })
+  sw.ariaLabel = 'Color'
   d.append(sw, hex)
+  if (extra) d.append(extra)
   return d
 }
 
 function fillFields(read: () => Fill, write: (f: Fill) => any[]): HTMLElement[] {
   const f = read(), g = f as Gradient
-  const type = field('Type', choice(['solid', 'linear', 'radial'], () => { const f = read(); return typeof f === 'string' ? 'solid' : f.kind ?? 'linear' }, v => {
+  const type = box('contrast', 'Fill type', choice(['solid', 'linear', 'radial'], () => { const f = read(); return typeof f === 'string' ? 'solid' : f.kind ?? 'linear' }, v => {
     const f = read()
     if (v === 'solid') commit(write(typeof f === 'string' ? f : f.colors[0]!))
     else if (typeof f === 'string') commit(write({ colors: [f, v === 'radial' ? '#' + f.replace('#', '').slice(0, 6).padEnd(6, '0') + '00' : '#000000'], angle: 90, kind: v as any }))
     else commit(write({ ...f, kind: v as any }))
   }))
-  if (typeof f === 'string') return [type, field('Color', colour(() => { const f = read(); return typeof f === 'string' ? f : f.colors[0]! }, write))]
+  if (typeof f === 'string') return [type, colour(() => { const f = read(); return typeof f === 'string' ? f : f.colors[0]! }, write)]
   const at = (i: number) => (read() as Gradient).colors?.[i] ?? '#000000'
-  const stops = g.colors.map((_, i) => field(`Color ${i + 1}`, colour(() => at(i), v => write({ ...(read() as Gradient), colors: (read() as Gradient).colors.map((c, j) => j === i ? v : c) })),
-    g.colors.length > 2 ? Object.assign(button('×', () => { const g = read() as Gradient; commit(write({ ...g, stops: undefined, colors: g.colors.filter((_, j) => j !== i) })) }), { title: 'Remove this color', ariaLabel: 'Remove this color' }) : null))
-  return [type, ...stops, button('Add color', () => { const g = read() as Gradient; commit(write({ ...g, stops: undefined, colors: [...g.colors, g.colors.at(-1)!] })) }),
-    ...(g.kind === 'radial' ? [] : [field('Angle', number(() => (read() as Gradient).angle ?? 90, v => commit(write({ ...(read() as Gradient), angle: v }))))])]
+  const stops = g.colors.map((_, i) => {
+    const row = colour(() => at(i), v => write({ ...(read() as Gradient), colors: (read() as Gradient).colors.map((c, j) => j === i ? v : c) }))
+    if (g.colors.length > 2) row.append(minus('Remove this color', () => { const g = read() as Gradient; commit(write({ ...g, stops: undefined, colors: g.colors.filter((_, j) => j !== i) })) }))
+    return row
+  })
+  const more = plus('Add a color', () => { const g = read() as Gradient; commit(write({ ...g, stops: undefined, colors: [...g.colors, g.colors.at(-1)!] })) })
+  const row = pair(type, g.kind === 'radial' ? more : box('rotate_right', 'Angle', number(() => (read() as Gradient).angle ?? 90, v => send(write({ ...(read() as Gradient), angle: v })))))
+  if (g.kind !== 'radial') stops.at(-1)!.append(more)
+  return [row, ...stops]
 }
 
 // MARK: a layer
@@ -133,7 +188,7 @@ function layerPanel(chosen: Layer[]): HTMLElement[] {
   const first = () => all()[0] ?? chosen[0]!
   const cur = () => now(first())
   const edits = (p: any) => all().flatMap(l => change(l, p))
-  const set = (p: any) => { commit(edits(p)) }
+  const set = (p: any) => send(edits(p))
 
   /** A diamond beside an animatable value: filled where there is a key. Click to add or remove one. */
   const diamond = (p: Prop) => {
@@ -152,78 +207,100 @@ function layerPanel(chosen: Layer[]): HTMLElement[] {
     })
     return b
   }
-  const num = (label: string, p: Prop, o: any = {}) => field(label, number(() => cur()[p] as number, v => set({ [p]: v }), o), diamond(p))
-  const pct = (label: string, p: Prop, max = 100) => field(label, number(() => (cur()[p] as number) * 100, v => set({ [p]: v / 100 }), { min: 0, max, step: 5 }), diamond(p))
+  const num = (glyph: string, tip: string, p: Prop, o: any = {}) => box(glyph, tip, number(() => cur()[p] as number, v => set({ [p]: v }), o), diamond(p))
+  const pct = (glyph: string, tip: string, p: Prop, max = 100) => box(glyph, `${tip} (%)`, number(() => (cur()[p] as number) * 100, v => set({ [p]: v / 100 }), { min: 0, max, step: 1 }), diamond(p))
   const l = chosen[0]!, one = chosen.length === 1
   const visual = chosen.every(l => l.type !== 'audio'), text = one && l.type === 'text', media = one && (l.type === 'video' || l.type === 'audio')
+  const picture = one && (l.type === 'image' || l.type === 'video')
   const boxy = one && ['rectangle', 'image', 'video'].includes(l.type)
   const out: (HTMLElement | null)[] = []
 
-  const title = document.createElement('h2')
-  refreshers.push(() => { title.textContent = one ? first().name : `${all().length} layers` })
+  const title = document.createElement('h2'), name = document.createElement('span')
+  refreshers.push(() => { name.textContent = one ? first().name : `${all().length} layers` })
+  const order = (to: string) => { commit(all().map(l => ({ op: 'order', layer: l.id, to }))) }
+  title.append(icon(one ? TYPE_ICON[l.type] : 'dashboard'), name,
+    iconButton('flip_to_front', 'Bring forward (⌘])', () => order('forward')), iconButton('flip_to_back', 'Send backward (⌘[)', () => order('backward')),
+    iconButton('content_copy', 'Duplicate (⌘D)', () => actions.duplicate()), iconButton('delete', 'Delete', () => actions.remove()))
   out.push(title)
 
   const key = app.key && l.keys.find(k => Math.abs(k.time - app.key!.time) < 0.01)
   if (one && key) {
     const k = () => first().keys.find(k => Math.abs(k.time - app.key!.time) < 0.01) ?? key
     const ease = (side: 'in' | 'out') => choice(side === 'in' ? EASE.filter(e => e !== 'hold') : ['ease', 'linear', 'hold'], () => k()[side], v => { commit([{ op: 'easeKey', layer: l.id, time: k().time, [side]: v }]) })
-    out.push(section(`Keyframe at ${round(key.time)} s`, pair(field('Arrive', ease('in')), field('Leave', ease('out'))),
-      button('Delete keyframe', () => { commit([{ op: 'deleteKey', layer: l.id, time: k().time }]); app.key = null })))
+    out.push(section(`Keyframe at ${round(key.time)} s`, [pair(box('line_end', 'How it arrives', ease('in')), box('line_start', 'How it leaves', ease('out')))],
+      iconButton('delete', 'Delete keyframe', () => { commit([{ op: 'deleteKey', layer: l.id, time: k().time }]); app.key = null })))
   }
 
   if (visual) {
-    const edge = (p: 'x' | 'y', i: 0 | 1) => field(p.toUpperCase(), number(() => cur().center[i] - cur().size[i] / 2, v => set({ [p]: v })))
+    /** One layer lines up with the board; several line up with each other. */
+    const align = (i: 0 | 1, at: 0 | 0.5 | 1) => {
+      const b = board()!, ls = all().filter(l => !l.locked), boxes = ls.map(l => bounds([now(l)]))
+      if (!ls.length) return
+      const span = (r: { x0: number; y0: number; x1: number; y1: number }) => i ? [r.y0, r.y1] as const : [r.x0, r.x1] as const
+      const [lo, hi] = ls.length > 1 ? span(bounds(ls.map(now))) : [0, i ? b.height : b.width]
+      commit(ls.flatMap((l, n) => {
+        const [a, z] = span(boxes[n]!), center = [...now(l).center]
+        center[i] = Math.round((center[i]! + lo + (hi - lo) * at - (a + (z - a) * at)) * 10) / 10
+        return change(l, { center })
+      }))
+    }
+    const bar = document.createElement('div')
+    bar.className = 'aligns'
+    bar.append(iconButton('align_horizontal_left', 'Align left', () => align(0, 0)), iconButton('align_horizontal_center', 'Align centers', () => align(0, 0.5)), iconButton('align_horizontal_right', 'Align right', () => align(0, 1)),
+      iconButton('align_vertical_top', 'Align top', () => align(1, 0)), iconButton('align_vertical_center', 'Align middles', () => align(1, 0.5)), iconButton('align_vertical_bottom', 'Align bottom', () => align(1, 1)))
+    const edge = (p: 'x' | 'y', i: 0 | 1) => box(p.toUpperCase(), i ? 'Top edge' : 'Left edge', number(() => cur().center[i] - cur().size[i] / 2, v => set({ [p]: v })), diamond('center'))
     // Wider or taller from the top-left, which is how a number is read.
-    const side = (label: string, i: 0 | 1) => field(label, number(() => cur().size[i], v => {
+    const side = (glyph: string, tip: string, i: 0 | 1) => box(glyph, tip, number(() => cur().size[i], v => {
       const c = cur(), size = [...c.size] as [number, number], center = [...c.center] as [number, number]
       center[i] += (v - size[i]) / 2; size[i] = v
       set({ size, center })
-    }, { min: 1 }))
-    out.push(section('Layout', one ? pair(edge('x', 0), edge('y', 1)) : null, one ? pair(side('W', 0), side('H', 1)) : null,
-      one ? pair(field('Position', diamond('center')), field('Size', diamond('size'))) : null,
-      num('Rotation', 'rotation'), pct('Scale %', 'scale', 2000)))
+    }, { min: 1 }), diamond('size'))
+    out.push(section('Layout', [bar, one && pair(edge('x', 0), edge('y', 1)), one && pair(side('W', 'Width', 0), side('H', 'Height', 1)),
+      pair(num('rotate_right', 'Rotation', 'rotation'), pct('zoom_out_map', 'Scale', 'scale', 2000))]))
   }
-  if (text) out.push(section('Text',
-    field('Font', choice(fonts, () => first().font, v => set({ font: v }), s => s)),
-    pair(field('Weight', choice(['400', '500', '700', '800', '900'], () => String(first().weight), v => set({ weight: Number(v) }))), field('Align', choice(['left', 'center', 'right'], () => first().align, v => set({ align: v })))),
-    num('Size', 'fontSize', { min: 4, max: 800 }),
-    field('Color', colour(() => cur().textColor, v => edits({ textColor: v })), diamond('textColor')),
-    pair(field('Line', number(() => first().lineHeight, v => set({ lineHeight: v }), { min: 0.5, max: 3, step: 0.05 })), field('Spacing', number(() => first().letterSpacing, v => set({ letterSpacing: v }), { min: -20, max: 100 }))),
+  if (text) out.push(section('Text', [
+    box('text_fields', 'Font', choice(fonts, () => first().font, v => set({ font: v }), s => s)),
+    pair(box('format_size', 'Size', number(() => cur().fontSize, v => set({ fontSize: v }), { min: 4, max: 800 }), diamond('fontSize')), box('B', 'Weight', choice(['400', '500', '700', '800', '900'], () => String(first().weight), v => set({ weight: Number(v) })))),
+    pair(box('format_line_spacing', 'Line height', number(() => first().lineHeight, v => set({ lineHeight: v }), { min: 0.5, max: 3, step: 0.05 })), box('format_letter_spacing', 'Letter spacing (% of size)', number(() => first().letterSpacing, v => set({ letterSpacing: v }), { min: -20, max: 100 }))),
+    segments([['left', 'format_align_left', 'Align text left'], ['center', 'format_align_center', 'Center text'], ['right', 'format_align_right', 'Align text right']], () => first().align, v => set({ align: v })),
+    colour(() => cur().textColor, v => edits({ textColor: v }), diamond('textColor')),
     field('Reveal', choice(['none', 'fade', 'rise', 'blur', 'pop', 'typewriter'], () => first().revealStyle ?? 'none', v => {
       if (v === 'none') return set({ revealStyle: null })
       // Choosing a reveal should show one, so the first choice also writes the two keys that play it.
       const l = first(), fresh = !animated(l).includes('reveal')
       commit([{ op: 'set', layer: l.id, props: { revealStyle: v } }, ...(fresh ? [{ op: 'animate', layer: l.id, at: l.start, duration: Math.min(0.8, layerEnd(l, board()!) - l.start), from: { reveal: 0 }, to: { reveal: 1 }, easing: 'easeOut' }] : [])])
     })),
-    l.revealStyle ? field('By', choice(['word', 'character', 'line'], () => first().revealUnit, v => set({ revealUnit: v }))) : null,
-    l.revealStyle ? pct('Revealed %', 'reveal') : null))
-  const picture = one && (l.type === 'image' || l.type === 'video')
+    l.revealStyle ? pair(box('title', 'Reveal by', choice(['word', 'character', 'line'], () => first().revealUnit, v => set({ revealUnit: v }))), pct('animation', 'Revealed', 'reveal')) : null]))
   if (picture) {
-    const b = button('Crop', () => actions.crop())
-    refreshers.push(() => { b.textContent = app.cropping ? 'Done cropping' : 'Crop'; b.className = app.cropping ? 'primary' : '' })
-    b.title = 'Crop (C, or double-click the picture)'
-    out.push(section('Crop', pair(b, button('Reset', () => set({ crop: null }))), field('Animate', diamond('crop'))))
+    const b = iconButton('crop', 'Crop (C, or double-click the picture)', () => actions.crop())
+    refreshers.push(() => { b.ariaPressed = String(!!app.cropping) })
+    out.push(section(l.type === 'video' ? 'Video' : 'Picture', [
+      field('Sizing', choice(['fill', 'fit'], () => first().sizing, v => set({ sizing: v }))),
+      ...(media ? sound() : [])], diamond('crop'), iconButton('restart_alt', 'Reset the crop', () => set({ crop: null })), b))
   }
-  if (media) out.push(section(l.type === 'video' ? 'Video' : 'Audio',
-    l.freezeAt !== null ? field('Frozen at', number(() => first().freezeAt ?? 0, v => set({ freezeAt: v }), { min: 0, step: 0.1 })) : pair(field('From', number(() => first().trimStart, v => set({ trimStart: v }), { min: 0, step: 0.1 })), field('Speed', number(() => first().speed, v => set({ speed: v }), { min: 0.1, max: 10, step: 0.25 }))),
-    pct('Volume %', 'volume'), field('Muted', check(() => first().muted, v => set({ muted: v })))))
-  if (visual) out.push(section('Look',
-    pct('Opacity %', 'opacity'), num('Blur', 'blur', { min: 0 }),
-    boxy ? num('Corners', 'cornerRadius', { min: 0 }) : null,
-    one && (l.type === 'image' || l.type === 'video') ? field('Sizing', choice(['fill', 'fit'], () => first().sizing, v => set({ sizing: v }))) : null,
-    field('Blend', choice([...BLENDS], () => first().blend, v => set({ blend: v })))))
-  if (one && (l.type === 'rectangle' || l.type === 'ellipse')) out.push(section('Fill', ...fillFields(() => cur().fill, f => edits({ fill: f })), field('Animate fill', diamond('fill'))))
-  if (one && visual && !text) out.push(section('Stroke', field('On', check(() => !!first().stroke, v => set({ stroke: v ? { color: '#000000', width: 4 } : null }))),
-    l.stroke ? field('Color', colour(() => first().stroke?.color ?? '#000000', v => edits({ stroke: { ...first().stroke, color: v } }))) : null,
-    l.stroke ? field('Width', number(() => first().stroke?.width ?? 0, v => set({ stroke: { ...first().stroke, width: v } }), { min: 0 })) : null))
-  if (one && visual) out.push(section('Shadow', field('On', check(() => !!first().shadow, v => set({ shadow: v ? {} : null }))),
-    ...(l.shadow ? [field('Color', colour(() => first().shadow?.color ?? '#000000', v => edits({ shadow: { ...first().shadow, color: v } }))),
-      pair(...(['x', 'y'] as const).map(p => field(p.toUpperCase(), number(() => first().shadow?.[p] ?? 0, v => set({ shadow: { ...first().shadow, [p]: v } }))))),
-      field('Blur', number(() => first().shadow?.blur ?? 0, v => set({ shadow: { ...first().shadow, blur: v } }), { min: 0 }))] : [])))
-  out.push(section('Time', pair(field('Start', number(() => first().start, v => set({ start: v }), { min: 0, step: 0.1 })), field('End', number(() => layerEnd(first(), board()!), v => set({ end: v }), { min: 0, step: 0.1 })))))
-  out.push(section('Layer',
-    pair(button('Bring forward', () => { commit(all().map(l => ({ op: 'order', layer: l.id, to: 'forward' }))) }), button('Send backward', () => { commit(all().map(l => ({ op: 'order', layer: l.id, to: 'backward' }))) })),
-    pair(button('Duplicate', () => actions.duplicate()), button('Delete', () => actions.remove()))))
+  function sound(): HTMLElement[] {
+    const mute = iconButton('volume_off', 'Mute', () => set({ muted: !first().muted }))
+    refreshers.push(() => { mute.ariaPressed = String(first().muted) })
+    const level = pct('volume_up', 'Volume', 'volume')
+    level.append(mute)
+    return [l.freezeAt !== null ? box('ac_unit', 'Frozen at (seconds into the clip)', number(() => first().freezeAt ?? 0, v => set({ freezeAt: v }), { min: 0, step: 0.1 }))
+      : pair(box('content_cut', 'Starts at (seconds into the clip)', number(() => first().trimStart, v => set({ trimStart: v }), { min: 0, step: 0.1 })), box('speed', 'Speed', number(() => first().speed, v => set({ speed: v }), { min: 0.1, max: 10, step: 0.25 }))), level]
+  }
+  if (media && !picture) out.push(section('Sound', sound()))
+  if (visual) out.push(section('Appearance', [
+    pair(pct('opacity', 'Opacity', 'opacity'), num('blur_circular', 'Blur', 'blur', { min: 0 })),
+    pair(box('contrast', 'Blend mode', choice([...BLENDS], () => first().blend, v => set({ blend: v }))), boxy ? num('rounded_corner', 'Corner radius', 'cornerRadius', { min: 0 }) : null)]))
+  if (one && (l.type === 'rectangle' || l.type === 'ellipse')) out.push(section('Fill', fillFields(() => cur().fill, f => edits({ fill: f })), diamond('fill')))
+  if (one && visual && !text) out.push(section('Stroke', l.stroke ? [
+    colour(() => first().stroke?.color ?? '#000000', v => edits({ stroke: { ...first().stroke, color: v } })),
+    pair(box('line_weight', 'Stroke width', number(() => first().stroke?.width ?? 0, v => set({ stroke: { ...first().stroke, width: v } }), { min: 0 })))] : [],
+    l.stroke ? minus('Remove the stroke', () => set({ stroke: null })) : plus('Add a stroke', () => set({ stroke: { color: '#000000', width: 4 } }))))
+  if (one && visual) out.push(section('Shadow', l.shadow ? [
+    colour(() => first().shadow?.color ?? '#000000', v => edits({ shadow: { ...first().shadow, color: v } })),
+    pair(...(['x', 'y'] as const).map(p => box(p.toUpperCase(), p === 'x' ? 'Across' : 'Down', number(() => first().shadow?.[p] ?? 0, v => set({ shadow: { ...first().shadow, [p]: v } })))),
+      box('blur_circular', 'Shadow blur', number(() => first().shadow?.blur ?? 0, v => set({ shadow: { ...first().shadow, blur: v } }), { min: 0 })))] : [],
+    l.shadow ? minus('Remove the shadow', () => set({ shadow: null })) : plus('Add a shadow', () => set({ shadow: {} }))))
+  out.push(section('Time', [pair(box('first_page', 'Appears at (seconds)', number(() => first().start, v => set({ start: v }), { min: 0, step: 0.1 })), box('last_page', 'Ends at (seconds)', number(() => layerEnd(first(), board()!), v => set({ end: v }), { min: 0, step: 0.1 })))]))
   return out.filter(x => x !== null)
 }
 export const actions = { duplicate() {}, remove() {}, crop() {} }
@@ -237,12 +314,12 @@ function boardPanel(): HTMLElement[] {
   name.onchange = () => { if (name.value.trim()) commit(write({ name: name.value.trim() })) }
   name.onkeydown = e => { if (e.key === 'Enter') name.blur() }
   refreshers.push(() => { if (document.activeElement !== name) name.value = b().name })
-  const title = document.createElement('h2')
-  title.textContent = 'Board'
+  const title = document.createElement('h2'), word = document.createElement('span')
+  word.textContent = 'Board'
+  title.append(icon('dashboard'), word)
+  if (doc()!.boards.length > 1) title.append(iconButton('delete', 'Delete this board', () => { if (confirm(`Delete “${b().name}” and everything on it?`)) commit([{ op: 'deleteBoard', board: b().id }]) }))
   const size = () => Object.entries(PRESETS).find(([, [w, h]]) => w === b().width && h === b().height)?.[0] ?? `${b().width} × ${b().height}`
-  const out = [title,
-    section('Setup', field('Name', name), field('Size', choice(Object.keys(PRESETS), size, v => { commit(write({ preset: v })) })), field('Length (s)', number(() => b().duration, v => { commit(write({ duration: v })) }, { min: 0.1, max: 600, step: 0.5 }))),
-    section('Background', ...fillFields(() => b().background, f => write({ background: f })))]
-  if (doc()!.boards.length > 1) out.push(section('Board', button('Delete board', () => { if (confirm(`Delete “${b().name}” and everything on it?`)) commit([{ op: 'deleteBoard', board: b().id }]) })))
-  return out
+  return [title,
+    section('Setup', [box('title', 'Name', name), pair(box('fit_screen', 'Size', choice(Object.keys(PRESETS), size, v => { commit(write({ preset: v })) })), box('timer', 'Length (seconds)', number(() => b().duration, v => send(write({ duration: v })), { min: 0.1, max: 600, step: 0.5 })))]),
+    section('Background', fillFields(() => b().background, f => write({ background: f })))]
 }

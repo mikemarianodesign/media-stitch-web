@@ -2,7 +2,10 @@
 
 import { quantize } from '../core/keyframes.ts'
 import { layerEnd, type Board, type Layer } from '../core/model.ts'
+import { icon } from './icons.ts'
 import { app, board, change, changed, commit, drop, preview, select } from './state.ts'
+
+export const TYPE_ICON: Record<Layer['type'], string> = { text: 'title', rectangle: 'crop_square', ellipse: 'circle', image: 'image', video: 'movie', audio: 'music_note' }
 
 const rows = document.getElementById('rows')!
 let shownID = ''
@@ -28,10 +31,12 @@ function el(tag: string, cls: string, data: Record<string, string> = {}) {
 function row(l: Layer, b: Board) {
   const r = el('div', 'row' + (app.selection.has(l.id) ? ' on' : '') + (l.hidden ? ' off' : ''), { id: l.id })
   const name = el('span', 'name'), track = el('div', 'track')
-  name.textContent = name.title = l.name
+  const words = document.createElement('span')
+  words.textContent = l.name
+  name.append(icon(TYPE_ICON[l.type]), words)
   const toggle = (prop: 'hidden' | 'locked', on: string, off: string, title: string) => {
-    const t = el('button', 'icon' + (l[prop] ? ' set' : ''), { toggle: prop }) as HTMLButtonElement
-    t.textContent = l[prop] ? on : off
+    const t = el('button', 'toggle' + (l[prop] ? ' set' : ''), { toggle: prop }) as HTMLButtonElement
+    t.append(icon(l[prop] ? on : off))
     t.title = t.ariaLabel = `${title} ${l.name}`
     return t
   }
@@ -47,7 +52,7 @@ function row(l: Layer, b: Board) {
     d.title = `${Object.keys(k.values).join(', ')} at ${k.time.toFixed(2)} s`
     return d
   }))
-  r.append(name, toggle('hidden', 'Show', 'Hide', l.hidden ? 'Show' : 'Hide'), toggle('locked', 'Unlock', 'Lock', l.locked ? 'Unlock' : 'Lock'), track)
+  r.append(name, toggle('hidden', 'visibility_off', 'visibility', l.hidden ? 'Show' : 'Hide'), toggle('locked', 'lock', 'lock_open', l.locked ? 'Unlock' : 'Lock'), track)
   return r
 }
 
@@ -68,7 +73,7 @@ export function startTimeline(hooks: { seek(t: number): void; pause(): void }) {
     pause()
     if (e.shiftKey || e.metaKey) { select([l.id], true); return }
     select([l.id])
-    const kind = t.dataset.grab ?? (t.classList.contains('name') ? 'name' : '')
+    const kind = t.dataset.grab ?? (t.closest('.name') ? 'name' : '')
     if (!kind) return
     const time = Number(t.dataset.time ?? 0)
     if (kind === 'key') { app.key = { layer: l.id, time }; seek(time) }
