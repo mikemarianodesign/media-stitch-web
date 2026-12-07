@@ -46,8 +46,18 @@ export class Media {
         return img
       })()
       this.images.set(file, p)
+      // Something that went wrong once may not again.
+      p.catch(() => { if (this.images.get(file) === p) this.images.delete(file) })
     }
     return p
+  }
+
+  /** As the browser has it, to read colours off. */
+  async picture(l: Layer): Promise<HTMLImageElement> {
+    const el = new window.Image()
+    el.src = url(l.media!, this.project)
+    await el.decode()
+    return el
   }
 
   private track(file: string): Promise<InputVideoTrack> {

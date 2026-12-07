@@ -10,6 +10,20 @@ export interface Stroke { color: string; width: number }
 export interface Layout { flow: 'row' | 'column'; gap: number; padding: [number, number]; align: 'start' | 'center' | 'end'; justify: 'start' | 'center' | 'end' | 'between'; hug: 'both' | 'width' | 'height' | 'none' }
 export const LAYOUT: Layout = { flow: 'row', gap: 20, padding: [40, 24], align: 'center', justify: 'center', hug: 'both' }
 
+/** Takes a colour out of a picture. `reach` is how far from it still counts, `soft` the edge, `spill` how much of its cast to take off what is left. */
+export interface GreenScreen { color: string; reach: number; soft: number; spill: number }
+export const GREEN: GreenScreen = { color: '#00B140', reach: 0.6, soft: 0.3, spill: 0.7 }
+export const TINTS = ['flat', 'color', 'multiply', 'screen', 'overlay'] as const
+export interface Tint { color: string; mode: (typeof TINTS)[number] }
+/** A look is only where the dials are, so it can be changed from there. */
+export const ADJUST = ['exposure', 'contrast', 'saturation', 'warmth', 'hue'] as const
+type Adjust = Record<(typeof ADJUST)[number], number>
+const look = (a: Partial<Adjust>): Adjust => ({ exposure: 0, contrast: 0, saturation: 0, warmth: 0, hue: 0, ...a })
+export const FILTERS: Record<string, Adjust> = {
+  none: look({}), vivid: look({ contrast: 0.12, saturation: 0.3 }), warm: look({ exposure: 0.04, warmth: 0.45, saturation: 0.08 }), cool: look({ warmth: -0.45, contrast: 0.05 }),
+  faded: look({ exposure: 0.08, contrast: -0.25, saturation: -0.25 }), dramatic: look({ exposure: -0.06, contrast: 0.35, saturation: -0.2 }), noir: look({ contrast: 0.25, saturation: -1 }),
+}
+
 export type LayerType = 'text' | 'rectangle' | 'ellipse' | 'image' | 'video' | 'audio' | 'frame'
 export type Easing = 'linear' | 'ease' | 'snap' | 'overshoot' | 'bounce' | 'elastic' | 'hold'
 export type Reveal = 'fade' | 'rise' | 'blur' | 'pop' | 'typewriter'
@@ -30,6 +44,13 @@ export interface Animatable {
   crop: [number, number, number, number]
   fill: Fill
   textColor: string
+  // pictures: nothing at 0, and as far as they go at -1 and 1; hue is in degrees
+  exposure: number
+  contrast: number
+  saturation: number
+  warmth: number
+  hue: number
+  tintAmount: number
 }
 export type Prop = keyof Animatable
 
@@ -69,6 +90,8 @@ export interface Layer extends Animatable {
   // media
   media: string | null
   sizing: 'fill' | 'fit'
+  greenScreen: GreenScreen | null
+  tint: Tint | null
   mediaDuration: number
   mediaSize: [number, number]
   /** Hold this moment of the footage, in its own seconds. */
@@ -123,6 +146,7 @@ export function newLayer(type: LayerType, board: Board): Layer {
     align: 'center', lineHeight: 1.1, letterSpacing: 0,
     reveal: 1, revealStyle: null, revealUnit: 'word',
     media: null, sizing: 'fill', mediaDuration: 0, mediaSize: [0, 0], freezeAt: null, crop: [0, 0, 1, 1], trimStart: 0, speed: 1, muted: false, volume: 1,
+    greenScreen: null, tint: null, ...FILTERS.none!, tintAmount: 1,
     start: 0, end: null, keys: [],
   }
 }

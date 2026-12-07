@@ -241,7 +241,9 @@ export class Store {
     const dest = join(this.dir(this.project!), 'media', file)
     const info = await probe(path, kind)
     await mkdir(join(this.dir(this.project!), 'media'), { recursive: true })
-    if (path !== dest) await copyFile(path, dest)
+    // Put there whole, and only once: the page may be reading the one that is there.
+    const size = async (p: string) => (await stat(p).catch(() => null))?.size
+    if (path !== dest && await size(dest) !== await size(path)) { await copyFile(path, dest + '.tmp'); await rename(dest + '.tmp', dest) }
     return { kind, file, ...info }
   }
 

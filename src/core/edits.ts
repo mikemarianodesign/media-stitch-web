@@ -4,7 +4,7 @@
 import { animated, quantize, resolve, setKey, valueAt } from './keyframes.ts'
 import { reparent } from './frames.ts'
 import { bounds } from './geometry.ts'
-import { BLENDS, FPS, LAYOUT, PRESETS, ancestors, layerEnd, subtree, tidy, tops, type Layout, newID, sourceTime, newBoard, newLayer, type Animatable, type Board, type Doc, type Easing, type Fill, type Layer, type LayerType, type Prop, type Reveal } from './model.ts'
+import { ADJUST, BLENDS, FILTERS, GREEN, TINTS, FPS, LAYOUT, PRESETS, ancestors, layerEnd, subtree, tidy, tops, type Layout, newID, sourceTime, newBoard, newLayer, type Animatable, type Board, type Doc, type Easing, type Fill, type Layer, type LayerType, type Prop, type Reveal } from './model.ts'
 
 export interface Outcome { ok: boolean; message: string; id?: string; ids?: string[] }
 class Refusal extends Error {}
@@ -470,7 +470,7 @@ function keyValues(l: Layer, props: any, t: number): Partial<Animatable> {
       case 'x': center = [num(v, k) + size[0] / 2, center[1]]; moved = true; break
       case 'y': center = [center[0], num(v, k) + size[1] / 2]; moved = true; break
       case 'size': size = nums(v, 2, k) as any; sized = true; break
-      case 'opacity': case 'volume': case 'reveal': out[k] = clamp(num(v, k), 0, 1); break
+      case 'opacity': case 'volume': case 'reveal': case 'tintAmount': out[k] = clamp(num(v, k), 0, 1); break
       case 'scale': out[k] = clamp(num(v, k), 0, 20); break
       case 'blur': case 'cornerRadius': out[k] = Math.max(num(v, k), 0); break
       case 'fontSize': out[k] = clamp(num(v, k), 4, 800); break
@@ -481,7 +481,8 @@ function keyValues(l: Layer, props: any, t: number): Partial<Animatable> {
         out[k] = [x, y, w, h]
         break
       }
-      case 'rotation': out[k] = num(v, k); break
+      case 'exposure': case 'contrast': case 'saturation': case 'warmth': out[k] = clamp(num(v, k), -1, 1); break
+      case 'rotation': case 'hue': out[k] = num(v, k); break
       case 'fill': out[k] = fill(v); break
       case 'textColor': out[k] = color(v); break
       default: refuse(`${k} cannot be keyframed`)
@@ -492,9 +493,13 @@ function keyValues(l: Layer, props: any, t: number): Partial<Animatable> {
   return out
 }
 
-export const KEYABLE = new Set(['frame', 'center', 'x', 'y', 'size', 'opacity', 'volume', 'reveal', 'scale', 'blur', 'cornerRadius', 'fontSize', 'rotation', 'fill', 'textColor', 'crop'])
+export const KEYABLE = new Set(['frame', 'center', 'x', 'y', 'size', 'opacity', 'volume', 'reveal', 'scale', 'blur', 'cornerRadius', 'fontSize', 'rotation', 'fill', 'textColor', 'crop', 'tintAmount', ...ADJUST])
 
 export function setProps(l: Layer, props: any, t: number) {
+  if (props.filter !== undefined) {
+    const { filter, ...rest } = props
+    props = { ...FILTERS[oneOf(filter, Object.keys(FILTERS), 'filter')], ...rest }
+  }
   const keyable = Object.fromEntries(Object.entries(props).filter(([k]) => KEYABLE.has(k)))
   const values: any = keyValues(l, keyable, t)
   const keyed = new Set(animated(l))
@@ -517,6 +522,17 @@ export function setProps(l: Layer, props: any, t: number) {
       case 'lineHeight': case 'letterSpacing': l[k] = num(v, k); break
       case 'align': l.align = oneOf(v, ['left', 'center', 'right'], k); break
       case 'blend': l.blend = oneOf(v, BLENDS, k); break
+      case 'greenScreen': case 'tint': {
+        if (v !== null && l.type !== 'image' && l.type !== 'video') refuse(`${k} is for pictures and videos`)
+        if (v !== null && typeof v !== 'object') refuse(`${k}: {color, ...} or null`)
+        if (k === 'tint') l.tint = v === null ? null : { color: color(v.color ?? l.tint?.color ?? '#2A9D8F'), mode: oneOf(v.mode ?? l.tint?.mode ?? 'color', TINTS, 'mode') }
+        else if (v === null) l.greenScreen = null
+        else {
+          const g = { ...GREEN, ...l.greenScreen, ...v }
+          l.greenScreen = { color: color(g.color), reach: clamp(num(g.reach, 'reach'), 0, 1), soft: clamp(num(g.soft, 'soft'), 0, 1), spill: clamp(num(g.spill, 'spill'), 0, 1) }
+        }
+        break
+      }
       case 'sizing': l.sizing = oneOf(v, ['fill', 'fit'], k); break
       case 'fit': l.fit = oneOf(v, ['box', 'width', 'height'], k); break
       case 'layout': l.layout = v === null ? null : l.type === 'frame' ? layout({ ...LAYOUT, ...l.layout, ...v }) : refuse('layout is for frames'); break

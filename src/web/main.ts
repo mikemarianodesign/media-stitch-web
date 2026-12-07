@@ -381,6 +381,18 @@ actions.ungroup = async () => {
 $('split').onclick = () => cut('split')
 $('freeze').onclick = () => cut('freeze')
 actions.crop = crop
+/** A plain background is whatever colour is round the edge of the picture. */
+actions.backdropOf = async l => {
+  const from = l.type === 'video' ? frames.get(l.id) : await media.picture(l).catch(() => undefined)
+  if (!from) return null
+  const n = 48, c = new OffscreenCanvas(n, n).getContext('2d', { willReadFrequently: true })!
+  c.drawImage(from, 0, 0, n, n)
+  const { data } = c.getImageData(0, 0, n, n), edge: number[][] = []
+  // The top and the sides: people stand on the bottom edge.
+  for (let y = 1; y < n * 0.7; y++) for (let x = 1; x < n - 1; x++) if ((y < 4 || x < 4 || x > n - 5) && data[(y * n + x) * 4 + 3]! > 200) edge.push([...data.slice((y * n + x) * 4, (y * n + x) * 4 + 3)])
+  if (edge.length < 20) return null
+  return '#' + [0, 1, 2].map(i => edge.map(p => p[i]!).sort((a, b) => a - b)[edge.length >> 1]!.toString(16).padStart(2, '0')).join('').toUpperCase()
+}
 
 actions.remove = () => {
   const ls = selected()

@@ -1,7 +1,7 @@
 // The panel on the right: properties of what is selected, or of the board.
 
 import { animated, quantize } from '../core/keyframes.ts'
-import { BLENDS, LAYOUT, PRESETS, layerEnd, type Layout, type Fill, type Gradient, type Layer, type Prop } from '../core/model.ts'
+import { ADJUST, BLENDS, FILTERS, GREEN, LAYOUT, TINTS, PRESETS, layerEnd, type Layout, type Fill, type Gradient, type Layer, type Prop } from '../core/model.ts'
 import { bounds } from '../core/geometry.ts'
 import { nearest } from '../core/google.ts'
 import { chooseFont, have, weightsOf } from './fonts.ts'
@@ -26,7 +26,7 @@ export function inspector() {
   const l = ls[0]
   const kind = (f: Fill) => typeof f === 'string' ? 'solid' : `${f.kind}${f.colors.length}`
   const key = app.key && l?.keys.find(k => Math.abs(k.time - app.key!.time) < 0.01)
-  const next = JSON.stringify([b.id, ls.map(l => l.id), l && [l.type, kind(now(l).fill), !!l.stroke, !!l.shadow, l.revealStyle, l.freezeAt !== null, animated(l), l.layout && [l.layout.flow, l.layout.hug], parentOf(l)?.layout?.hug], l ? 0 : kind(b.background), key && [app.key, Object.keys(key.values)], doc()?.boards.length])
+  const next = JSON.stringify([b.id, ls.map(l => l.id), l && [l.type, kind(now(l).fill), !!l.stroke, !!l.shadow, !!l.greenScreen, !!l.tint, l.revealStyle, l.freezeAt !== null, animated(l), l.layout && [l.layout.flow, l.layout.hug], parentOf(l)?.layout?.hug], l ? 0 : kind(b.background), key && [app.key, Object.keys(key.values)], doc()?.boards.length])
   if (next === shape) { for (const r of refreshers) r(); return }
   shape = next
   refreshers = []
@@ -312,6 +312,28 @@ function layerPanel(chosen: Layer[]): HTMLElement[] {
       field('Sizing', choice(['fill', 'fit'], () => first().sizing, v => set({ sizing: v }))),
       ...(media ? sound() : [])], diamond('crop'), iconButton('restart_alt', 'Reset the crop', () => set({ crop: null })), b))
   }
+  if (picture) {
+    const looks = choice(Object.keys(FILTERS), () => Object.entries(FILTERS).find(([, f]) => ADJUST.every(p => Math.abs(f[p] - cur()[p]) < 0.005))?.[0] ?? 'custom', v => { if (FILTERS[v]) set(FILTERS[v]) }, s => s === 'none' ? 'No filter' : cap(s))
+    looks.className = 'inhead'
+    looks.ariaLabel = 'Filter'
+    const dial = (glyph: string, tip: string, p: Prop) => box(glyph, `${tip} (%)`, number(() => (cur()[p] as number) * 100, v => set({ [p]: v / 100 }), { min: -100, max: 100 }), diamond(p))
+    out.push(section('Adjust', [pair(dial('exposure', 'Exposure', 'exposure'), dial('tonality', 'Contrast', 'contrast')), pair(dial('invert_colors', 'Saturation', 'saturation'), dial('thermostat', 'Warmth', 'warmth')),
+      pair(num('palette', 'Hue (degrees)', 'hue', { min: -180, max: 180 }), null)], looks))
+    const g = () => first().greenScreen ?? GREEN, part = (glyph: string, tip: string, p: 'reach' | 'soft' | 'spill') => box(glyph, `${tip} (%)`, number(() => g()[p] * 100, v => set({ greenScreen: { [p]: v / 100 } }), { min: 0, max: 100 }))
+    const pick = iconButton('colorize', 'Pick the color to take out from the picture', async () => {
+      // With the screen back, or there is nothing there to pick.
+      preview([{ op: 'set', layer: l.id, props: { greenScreen: null } }])
+      const color = await dropper()
+      rewind()
+      commit(color ? edits({ greenScreen: { color } }) : [])
+    })
+    out.push(section('Green screen', l.greenScreen ? [colour(() => g().color, v => edits({ greenScreen: { color: v } }), pick),
+      pair(part('zoom_out_map', 'How far from that color to take out', 'reach'), part('blur_linear', 'Soft edge', 'soft')), pair(part('wash', 'Clean the color off what is left', 'spill'), null)] : [],
+    l.greenScreen ? minus('Put the background back', () => set({ greenScreen: null })) : plus('Take out a green screen, or any plain background color', async () => { const color = await actions.backdropOf(first()); set({ greenScreen: color ? { color } : {} }) })))
+    out.push(section('Tint', l.tint ? [colour(() => first().tint?.color ?? '#000000', v => edits({ tint: { color: v } })),
+      pair(box('contrast', 'How the color goes on', choice([...TINTS], () => first().tint?.mode ?? 'color', v => set({ tint: { mode: v } }))), pct('format_color_fill', 'Amount', 'tintAmount'))] : [],
+    l.tint ? minus('Remove the tint', () => set({ tint: null })) : plus('Recolor it', () => set({ tint: {} }))))
+  }
   function sound(): HTMLElement[] {
     const mute = iconButton('volume_off', 'Mute', () => set({ muted: !first().muted }))
     refreshers.push(() => { mute.ariaPressed = String(first().muted) })
@@ -337,7 +359,13 @@ function layerPanel(chosen: Layer[]): HTMLElement[] {
   out.push(section('Time', [pair(box('first_page', 'Appears at (seconds)', number(() => first().start, v => set({ start: v }), { min: 0, step: 0.1 })), box('last_page', 'Ends at (seconds)', number(() => layerEnd(first(), board()!), v => set({ end: v }), { min: 0, step: 0.1 })))]))
   return out.filter(x => x !== null)
 }
-export const actions = { duplicate() {}, remove() {}, crop() {}, group() {}, ungroup() {} }
+/** Ask the browser for a colour off the screen. */
+async function dropper(): Promise<string | null> {
+  const Dropper = (window as any).EyeDropper
+  if (!Dropper) { toast('This browser cannot pick colors off the screen. Use Chrome or Edge.'); return null }
+  return new Dropper().open().then((r: any) => r.sRGBHex, () => null)
+}
+export const actions = { backdropOf: async (_: Layer): Promise<string | null> => null, duplicate() {}, remove() {}, crop() {}, group() {}, ungroup() {} }
 
 const parentOf = (l: Layer) => l.parent ? board()?.layers.find(f => f.id === l.parent) : undefined
 /** A layout begins as close as it can come to how things already are. */

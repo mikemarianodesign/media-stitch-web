@@ -1,10 +1,11 @@
 // The one renderer. The canvas, get_screenshot and the MP4 all call drawBoard, so they
 // cannot disagree. If a board must be drawn some new way, add to this; never fork it.
 
-import type { Canvas, CanvasKit, Image, Paint, Paragraph, Surface, TypefaceFontProvider } from 'canvaskit-wasm'
+import type { Canvas, CanvasKit, Image, Paint, Paragraph, RuntimeEffect, Surface, TypefaceFontProvider } from 'canvaskit-wasm'
 import { uncropped } from '../core/geometry.ts'
 import { scene } from '../core/frames.ts'
 import { rgba } from '../core/keyframes.ts'
+import { colorEffect, colorUniforms, recoloured } from './color.ts'
 import { childIndex, isVisible, type Board, type Fill, type Layer } from '../core/model.ts'
 
 export interface Assets {
@@ -23,10 +24,12 @@ class Scope {
 export class Renderer {
   readonly ck: CanvasKit
   private fonts: TypefaceFontProvider
+  private recolour: RuntimeEffect
   readonly families = new Set<string>()
 
   constructor(ck: CanvasKit) {
     this.ck = ck
+    this.recolour = colorEffect(ck)
     this.fonts = ck.TypefaceFontProvider.Make()
   }
 
@@ -124,7 +127,13 @@ export class Renderer {
           const iw = W * cw, ih = H * ch
           const k = l.sizing === 'fit' ? Math.min(w / iw, h / ih) : Math.max(w / iw, h / ih)
           const p = s.keep(new ck.Paint())
-          canvas.drawImageRectOptions(img, ck.XYWHRect(W * cx, H * cy, iw, ih), ck.XYWHRect(-iw * k / 2, -ih * k / 2, iw * k, ih * k), ck.FilterMode.Linear, src ? ck.MipmapMode.None : ck.MipmapMode.Linear, p)
+          const dest = ck.XYWHRect(-iw * k / 2, -ih * k / 2, iw * k, ih * k), mips = src ? ck.MipmapMode.None : ck.MipmapMode.Linear
+          if (recoloured(l)) {
+            const m = ck.Matrix.multiply(ck.Matrix.translated(-iw * k / 2 - W * cx * k, -ih * k / 2 - H * cy * k), ck.Matrix.scaled(k, k))
+            const shader = s.keep(img.makeShaderOptions(ck.TileMode.Clamp, ck.TileMode.Clamp, ck.FilterMode.Linear, mips, m))
+            p.setShader(s.keep(this.recolour.makeShaderWithChildren(colorUniforms(l), [shader])))
+            canvas.drawRect(dest, p)
+          } else canvas.drawImageRectOptions(img, ck.XYWHRect(W * cx, H * cy, iw, ih), dest, ck.FilterMode.Linear, mips, p)
         } else canvas.drawRect(rect, this.paint(s, '#8886', w, h, 0, 0))
         canvas.restore()
       }

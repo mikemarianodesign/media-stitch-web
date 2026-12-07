@@ -133,6 +133,8 @@ That last one works on any short video you have, even if it was made somewhere e
 | **Change when it appears** | Drag its bar in the timeline, or the bar's ends |
 | **Group things** | Select them and press ⌘G |
 | **Cut a picture to a shape** | Add a frame (**#**), round its corners, and drag the picture into it |
+| **Take out a green screen** | Select the picture or video, then press **+** beside **Green screen** |
+| **Add a filter, or recolor a logo** | Select the picture, then use **Adjust** or **Tint** |
 | **Make a button that fits its words** | Select a frame with text in it, then press **+** beside **Auto layout** |
 | **Copy it to another board or file** | ⌘C, go there, ⌘V |
 | **Save a still picture** | Move the playhead, then **Export** > **Picture** |
@@ -220,7 +222,7 @@ Settings also has the default shape for new files, your fonts, and a switch to k
 
 ## Not here yet
 
-Chroma key, emoji, and other browsers.
+Removing a background that isn't one plain color, emoji, and other browsers.
 
 ## For developers
 
