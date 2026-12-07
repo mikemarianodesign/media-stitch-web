@@ -7,6 +7,8 @@ A still device on a flat gradient with hard cuts looks unfinished. Build these i
 - Apps cover the top 12% and bottom 20% of a 9:16 post. Keep words out of both (so from y 230 to y 1536), and 80 points in from the sides.
 - Headlines 90 to 150 points, nothing under 40. Do not put every one in the same place.
 - Leave 90 points clear between the words and whatever is under them, at its LARGEST after any push-in. One line from y 240 and a phone from y 480 works; two lines, from y 600.
+- Resizing a frame does not resize what is in it. To make the whole thing bigger, set scale.
+- Words over a busy picture: a thick outline (stroke, about 8% of fontSize) reads as a game or a sticker; a scrim reads as anything else.
 - A phone screen is a video with cornerRadius about 60, in a dark frame with a cornerRadius about 72 and 12 points bigger all round. Animate the frame.
 - No giant words behind the device.
 - Over footage, words need a scrim: a tall rectangle with a gradient of several stops, dark to "#00000000". A short fade reads as a hard edge.
@@ -46,6 +48,8 @@ A still device on a flat gradient with hard cuts looks unfinished. Build these i
 - With any rotation, go further than the board's width (-1400, easeIn) or a corner stays in sight.
 - To change a colour ON a beat, keyframe the fill at each beat with easing hold: a held key keeps its value until the next key, then jumps. Two ordinary keys a frame apart show a muddy blend.
 - The layer on its way out goes in FRONT, or the new backdrop hides it on the cut.
+
+- Doors: two copies of something the product has (poles, curtains, cards) slide in from both sides, meet on the beat over about 0.2 s, hide the cut behind them for a frame or two, and open again.
 
 ## Scenes
 

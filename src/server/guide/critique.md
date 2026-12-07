@@ -9,7 +9,7 @@ Judge the exported file, as a director who did not make it. After every export c
 
 To see something closely, call critique again with from and to (frame by frame) or times (the frames around each). After the first round, sheets picks only the ones you need.
 
-The findings point at problems; you decide. A slow dissolve registers as neither a cut nor a fast move. "Nothing moving" can miss a gentle push-in. A whip can leave 3 or 4 nearly empty frames that sparse does not flag. Gameplay always has many strong colours, so judge the GRAPHICS'. A whoosh reads 50 to 100 ms late because it starts slowly, and over busy music almost any time is near a sound, unless the video was exported here since the app started: then hits are checked against the effects you placed, and cuts are the file's own.
+The findings point at problems; you decide. A slow dissolve registers as neither a cut nor a fast move. "Nothing moving" can miss a gentle push-in. A whip can leave 3 or 4 nearly empty frames that sparse does not flag. Gameplay always has many strong colours, so judge the GRAPHICS'. A whoosh reads 50 to 100 ms late because it starts slowly, and over busy music almost any time is near a sound, so a hit that reads as on time proves little there. For a video exported here since the app started, cuts are the file's own scene changes, and hits also name the effect you placed.
 
 ## Scores, 1 to 10, each with a time and what you see
 
