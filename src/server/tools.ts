@@ -8,6 +8,25 @@ import { instructions } from './instructions.ts'
 
 const text = (v: unknown) => ({ type: 'text' as const, text: typeof v === 'string' ? v : JSON.stringify(v) })
 
+/** Copy a file in and put it on a board: an agent's import and a file dropped on the page alike. */
+export async function place(store: Store, page: Page, path: string, a: any) {
+  if (!store.doc) throw new Error('No file is open')
+  const project = store.project
+  const m = await store.importFile(path)
+  if (store.project !== project) throw new Error('Another file was opened meanwhile')
+  const next = structuredClone(store.doc), b = board(next, a.board), l = newLayer(m.kind, b)
+  l.media = m.file
+  l.mediaDuration = m.duration
+  l.name = m.file.slice(9).replace(/\.[^.]+$/, '')
+  const k = Math.min(b.width * 0.7 / (m.width || 1), b.height * 0.7 / (m.height || 1))
+  l.size = m.kind === 'audio' ? [0, 0] : [m.width * k, m.height * k]
+  setProps(l, a.props ?? {}, 0)
+  insert(b, l, a)
+  await store.change(next)
+  page.show(`Added ${l.name}`)
+  return { l, m }
+}
+
 export function tools(store: Store, page: Page): McpServer {
   const mcp = new McpServer({ name: 'media-stitch-web', version: '0.0.1' }, { instructions })
 
@@ -42,12 +61,13 @@ Each edit is one of:
 {op:"set", layer, props}
 {op:"animate", layer, at, duration, from, to, easing}
 {op:"keyframe", layer, time, props, easing?, out?}
-{op:"clearKeyframes", layer, props?:[names]}
+{op:"clearKeyframes", layer, props?:[names]}  {op:"moveKey", layer, time, to}  {op:"deleteKey", layer, time}
+{op:"shift", layer, by} moves a layer and its keys in time  {op:"duplicate", layer}
 {op:"delete", layer}  {op:"order", layer, to:"front"|"back"|"forward"|"backward"}
 {op:"board", board?, name?, duration?, background?, preset?}  {op:"addBoard", name, preset}  {op:"deleteBoard", board}
 layer is an id or a unique name, so a layer added earlier in the batch can be named later in it.
 Animatable props: frame, center, x, y, size, rotation, scale, opacity, blur, cornerRadius, fontSize, reveal, volume, fill, textColor.
-Other props: name, hidden, start, end, anchor, blend (normal, multiply, screen, overlay, plus), stroke {color,width}, shadow {color,x,y,blur}, text, font, weight (100 to 900), align, lineHeight, letterSpacing (% of size), revealStyle, revealUnit, sizing (fill, fit), trimStart, speed, muted.
+Other props: name, hidden, locked (the person cannot pick it up on the canvas; lock backdrops and glows), start, end, anchor, blend (normal, multiply, screen, overlay, plus), stroke {color,width}, shadow {color,x,y,blur}, text, font, weight (100 to 900), align, lineHeight, letterSpacing (% of size), revealStyle, revealUnit, sizing (fill, fit), trimStart, speed, muted.
 fill and background are a hex colour or {colors:[...], stops?, angle (0 right, 90 down), kind:"linear"|"radial"}.`,
     { edits: z.array(z.record(z.string(), z.any())) }, async a => {
       const r = applyEdits(doc(), a.edits)
@@ -58,18 +78,7 @@ fill and background are a hex colour or {colors:[...], stops?, angle (0 right, 9
 
   tool('import_media', 'Copy an image, video or audio file into the open file and place it as a layer. props are as in apply_edits; with no frame it is fitted to 70% of the board.',
     { path: z.string().describe('Absolute path on this computer.'), board: boardRef, under: z.string().optional(), to: z.literal('back').optional(), props: z.record(z.string(), z.any()).optional() }, async a => {
-      doc()
-      const m = await store.importFile(a.path)
-      const next = structuredClone(doc()), b = board(next, a.board), l = newLayer(m.kind, b)
-      l.media = m.file
-      l.mediaDuration = m.duration
-      l.name = m.file.slice(9).replace(/\.[^.]+$/, '')
-      const k = Math.min(b.width * 0.7 / (m.width || 1), b.height * 0.7 / (m.height || 1))
-      l.size = m.kind === 'audio' ? [0, 0] : [m.width * k, m.height * k]
-      setProps(l, a.props ?? {}, 0)
-      insert(b, l, a)
-      await store.change(next)
-      page.show(`Added ${l.name}`)
+      const { l, m } = await place(store, page, a.path, a)
       return [text({ layer: l.id, name: l.name, kind: m.kind, natural: [m.width, m.height], duration: m.duration })]
     })
 

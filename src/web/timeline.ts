@@ -1,0 +1,162 @@
+// The rows under the canvas: what is on the board, and when.
+
+import { quantize } from '../core/keyframes.ts'
+import { layerEnd, type Board, type Layer } from '../core/model.ts'
+import { app, board, change, changed, commit, drop, preview, select } from './state.ts'
+
+const rows = document.getElementById('rows')!
+let shownID = ''
+let seek = (_: number) => {}
+let pause = () => {}
+
+export function timeline() {
+  const b = board(); if (!b || rows.querySelector('input')) return
+  // Topmost layer first, as layers lists read.
+  rows.replaceChildren(...b.layers.toReversed().map(l => row(l, b)))
+  // Picked on the canvas, a layer's row may be out of sight.
+  const [id = ''] = app.selection
+  if (id !== shownID) { shownID = id; if (!drag) rows.querySelector('.row.on')?.scrollIntoView({ block: 'nearest' }) }
+}
+
+function el(tag: string, cls: string, data: Record<string, string> = {}) {
+  const e = document.createElement(tag)
+  e.className = cls
+  Object.assign(e.dataset, data)
+  return e
+}
+
+function row(l: Layer, b: Board) {
+  const r = el('div', 'row' + (app.selection.has(l.id) ? ' on' : '') + (l.hidden ? ' off' : ''), { id: l.id })
+  const name = el('span', 'name'), track = el('div', 'track')
+  name.textContent = name.title = l.name
+  const toggle = (prop: 'hidden' | 'locked', on: string, off: string, title: string) => {
+    const t = el('button', 'icon' + (l[prop] ? ' set' : ''), { toggle: prop }) as HTMLButtonElement
+    t.textContent = l[prop] ? on : off
+    t.title = t.ariaLabel = `${title} ${l.name}`
+    return t
+  }
+  const x = (t: number) => Math.min(t / b.duration, 1) * 100 + '%'
+  const bar = el('div', `bar ${l.type}`, { grab: 'bar' })
+  bar.style.left = x(l.start)
+  bar.style.width = `calc(${x(layerEnd(l, b))} - ${x(l.start)})`
+  bar.append(el('i', 'edge', { grab: 'start' }), el('i', 'edge end', { grab: 'end' }))
+  track.append(bar, ...l.keys.filter(k => k.time <= b.duration).map(k => {
+    const on = app.key?.layer === l.id && Math.abs(app.key.time - k.time) < 0.01
+    const d = el('i', 'key' + (on ? ' on' : ''), { grab: 'key', time: String(k.time) })
+    d.style.left = x(k.time)
+    d.title = `${Object.keys(k.values).join(', ')} at ${k.time.toFixed(2)} s`
+    return d
+  }))
+  r.append(name, toggle('hidden', 'Show', 'Hide', l.hidden ? 'Show' : 'Hide'), toggle('locked', 'Unlock', 'Lock', l.locked ? 'Unlock' : 'Lock'), track)
+  return r
+}
+
+// MARK: dragging. The rows are rebuilt as a drag goes, so the gesture belongs to their container.
+
+interface Drag { kind: string; l: Layer; x: number; y: number; time: number; moved: boolean; edits: any[]; keyTo: number }
+let drag: Drag | null = null
+
+export function startTimeline(hooks: { seek(t: number): void; pause(): void }) {
+  seek = hooks.seek; pause = hooks.pause
+  rows.addEventListener('pointerdown', e => {
+    if (e.button || (e.target as Element).matches('input')) return
+    const t = e.target as HTMLElement, id = t.closest<HTMLElement>('.row')?.dataset.id, b = board()
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    const l = b?.layers.find(l => l.id === id)
+    if (!l) { if (!id) select([]); return }
+    if (t.dataset.toggle) return
+    pause()
+    if (e.shiftKey || e.metaKey) { select([l.id], true); return }
+    select([l.id])
+    const kind = t.dataset.grab ?? (t.classList.contains('name') ? 'name' : '')
+    if (!kind) return
+    const time = Number(t.dataset.time ?? 0)
+    if (kind === 'key') { app.key = { layer: l.id, time }; seek(time) }
+    drag = { kind, l, x: e.clientX, y: e.clientY, time, moved: false, edits: [], keyTo: time }
+    rows.setPointerCapture(e.pointerId)
+  })
+  rows.addEventListener('pointermove', e => {
+    if (!drag) return
+    if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 3) return
+    drag.moved = true
+    const b = board()!, w = rows.querySelector('.track')!.getBoundingClientRect().width
+    const by = quantize((e.clientX - drag.x) / w * b.duration)
+    drag.edits = retime(drag, by, b)
+    if (drag.kind === 'name') drag.edits = reorder(drag, e.clientY)
+    if (drag.kind === 'key') app.key = { layer: drag.l.id, time: drag.keyTo }
+    preview(drag.edits)
+  })
+  const end = (keep: boolean) => {
+    const d = drag
+    drag = null
+    if (!d?.moved) return
+    if (!keep) { app.key = null; drop(); return }
+    commit(d.edits)
+    if (d.kind === 'key') seek(d.keyTo)
+  }
+  rows.addEventListener('pointerup', () => end(true))
+  rows.addEventListener('pointercancel', () => end(false))
+  rows.addEventListener('click', e => {
+    const t = e.target as HTMLElement, prop = t.dataset.toggle
+    const l = board()?.layers.find(l => l.id === t.closest<HTMLElement>('.row')?.dataset.id)
+    if (prop && l) commit([{ op: 'set', layer: l.id, props: { [prop]: !(l as any)[prop] } }])
+  })
+  rows.addEventListener('dblclick', e => {
+    const t = e.target as HTMLElement
+    const r = (document.elementFromPoint(e.clientX, e.clientY) ?? t).closest<HTMLElement>('.row')
+    const l = board()?.layers.find(l => l.id === r?.dataset.id), name = r?.querySelector<HTMLElement>('.name')
+    if (!l || !name || e.clientX > name.getBoundingClientRect().right) return
+    rename(l, name)
+  })
+}
+
+/** Moving the body carries the keys; moving an end only changes how long it is on screen. */
+function retime(d: Drag, by: number, b: Board): any[] {
+  const { l } = d, end = layerEnd(l, b), f = 1 / 30
+  switch (d.kind) {
+    case 'bar': return [{ op: 'shift', layer: l.id, by }]
+    case 'start': {
+      let start = Math.min(Math.max(l.start + by, 0), end - f)
+      if (l.type !== 'video' && l.type !== 'audio') return change0(l, { start })
+      // A clip's head is trimmed, so what is left stays where it was. It cannot begin before its footage.
+      start = Math.max(start, l.start - l.trimStart / l.speed)
+      return change0(l, { start, trimStart: Math.max(l.trimStart + (start - l.start) * l.speed, 0) })
+    }
+    case 'end': {
+      const to = Math.min(Math.max(end + by, l.start + f), b.duration)
+      return change0(l, { end: to })
+    }
+    case 'key': {
+      const to = quantize(Math.min(Math.max(d.time + by, 0), b.duration))
+      d.keyTo = to
+      return [{ op: 'moveKey', layer: l.id, time: d.time, to }]
+    }
+  }
+  return []
+}
+const change0 = (l: Layer, props: any) => [{ op: 'set', layer: l.id, props }]
+
+function reorder(d: Drag, y: number): any[] {
+  const all = [...rows.querySelectorAll<HTMLElement>('.row')], n = all.length
+  const top = all[0]!.getBoundingClientRect().top, h = all[0]!.getBoundingClientRect().height
+  const at = Math.min(Math.max(Math.floor((y - top) / h), 0), n - 1)
+  return [{ op: 'order', layer: d.l.id, index: n - 1 - at }]
+}
+
+function rename(l: Layer, name: HTMLElement) {
+  const input = document.createElement('input')
+  input.value = l.name
+  let done = false
+  const finish = (keep: boolean) => {
+    if (done) return
+    done = true
+    const v = input.value.trim()
+    input.remove()
+    if (keep && v && v !== l.name) commit([{ op: 'set', layer: l.id, props: { name: v } }])
+    else changed()
+  }
+  input.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') finish(true); if (e.key === 'Escape') finish(false) }
+  input.onblur = () => finish(true)
+  name.replaceChildren(input)
+  input.select()
+}

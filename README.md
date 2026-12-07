@@ -2,7 +2,7 @@
 
 A local tool for animated social posts and short video ads, made to be driven by an AI agent. You describe the post; the agent builds it while you watch in a browser tab; it exports an MP4. Your files stay in a folder on your computer.
 
-**This is a prototype.** It tests one question: can an agent make a decent ten-second ad here? You can play, scrub, undo and export, but there are no editing controls yet.
+**This is a prototype.**
 
 ## Run it
 
@@ -21,19 +21,40 @@ claude mcp add --transport http media-stitch-web http://localhost:47614/mcp
 
 Then ask for something: "Make a 9:16 ad for my app from the recording in ~/Movies."
 
+## Edit by hand
+
+You and the agent work on the same file. Every change, yours or its, is one undo step.
+
+- **Canvas:** click to select, drag to move, pull a handle to resize or the knob to rotate. Double-click text to retype it. Drop pictures, video and sound straight in. Hold ⌘ (Ctrl) while dragging to turn snapping off, and ⇧ to keep straight lines, proportions or 15° steps.
+- **Timeline:** drag a bar to move a layer in time, its ends to trim it, a diamond to move a keyframe, and a name to reorder. Double-click a name to change it.
+- **Animating:** turn on **Animate**, move the playhead, and change something: that becomes a keyframe. Or click the diamond beside a property. With Animate off, changing something animated moves its whole animation.
+- **Lock** a backdrop so you stop picking it up by accident.
+
+| Key | |
+|---|---|
+| Space | Play or pause |
+| , and . | Back or forward a frame |
+| T, R, O | Add text, a rectangle, an ellipse |
+| Arrows | Nudge; with ⇧, by 10 |
+| ⌘D, Delete | Duplicate, delete |
+| ⌘] and ⌘[ | Forward, backward |
+| ⌘Z, ⇧⌘Z | Undo, redo |
+
+## Files
+
 Files live in `~/Media Stitch Web`, each a folder with a `project.json` and its `media/`, so they work in Git. `npm start -- <folder>` uses another place. Put `.ttf` or `.otf` files in its `fonts/` folder to use them, by file name.
 
 ## How it fits together
 
 | | |
 |---|---|
-| `src/core` | The document, keyframes and edits. Pure, no browser; covered by `npm test`. |
+| `src/core` | The document, keyframes and edits. Pure, no browser; covered by `npm test`. An agent's edits and yours are the same commands (`edits.ts`). |
 | `src/render/skia.ts` | **The only thing that draws.** Canvas, screenshots and MP4 all call it, so they cannot disagree. |
-| `src/web` | The page: preview, timeline, decoding, MP4 encoding (WebCodecs, through Mediabunny). |
+| `src/web` | The page: editor, timeline, decoding, MP4 encoding (WebCodecs, through Mediabunny). |
 | `src/server` | Files on disk and the MCP tools. |
 
 The server listens on 127.0.0.1 only and refuses requests from other web pages. It does not ask before letting an agent on your computer connect.
 
 ## Not here yet
 
-Editing by hand, frames and auto layout, a brand library, linked boards, crops, chroma key, PNG export, emoji (no emoji font), and other browsers.
+Frames and auto layout, a brand library, linked boards, crops, chroma key, PNG export, emoji (no emoji font), and other browsers.

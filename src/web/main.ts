@@ -1,23 +1,28 @@
 import CanvasKitInit, { type CanvasKit, type Surface } from 'canvaskit-wasm'
 import wasm from 'canvaskit-wasm/bin/canvaskit.wasm?url'
 import { quantize } from '../core/keyframes.ts'
-import { isVisible, layerEnd, sourceTime, type Board, type Doc } from '../core/model.ts'
+import { PRESETS, isVisible, layerEnd, sourceTime, type Board, type Doc } from '../core/model.ts'
 import { Renderer } from '../render/skia.ts'
+import { finishTyping, overlay, point, startEditing, type } from './edit.ts'
+import { actions, inspector, setFonts } from './inspector.ts'
 import { Media, clips } from './media.ts'
 import { exportVideo, screenshot } from './output.ts'
+import { app, arrived, board, change, changed, commit, doc, now, onChange, post, select, selected } from './state.ts'
+import { startTimeline, timeline } from './timeline.ts'
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 const ck: CanvasKit = await CanvasKitInit({ locateFile: () => wasm })
 const renderer = new Renderer(ck)
 const media = new Media(renderer)
-await Promise.all(((await (await fetch('/api/fonts')).json()) as { family: string; url: string }[])
-  .map(async f => renderer.addFont(f.family, await (await fetch(f.url)).arrayBuffer())))
+await Promise.all(((await (await fetch('/api/fonts')).json()) as { family: string; weight: number; url: string }[]).map(async f => {
+  const data = await (await fetch(f.url)).arrayBuffer()
+  // Twice: for the canvas, and for the box you type into.
+  document.fonts.add(await new FontFace(f.family, data.slice(0), { weight: String(f.weight) }).load())
+  renderer.addFont(f.family, data)
+}))
+setFonts([...renderer.families].sort())
 
-let doc: Doc | null = null
-let boardID = ''
-let time = 0
 let frames = new Map<string, HTMLCanvasElement | OffscreenCanvas>()
-const board = (): Board | undefined => doc?.boards.find(b => b.id === boardID) ?? doc?.boards[0]
 
 // MARK: canvas
 
@@ -41,27 +46,28 @@ function fit() {
 }
 function draw() {
   const b = board()
-  if (b && surface) renderer.drawBoard(surface, b, time, media.assets(frames), scale)
+  const visible = b && app.editing ? { ...b, layers: b.layers.filter(l => l.id !== app.editing) } : b
+  if (visible && surface) renderer.drawBoard(surface, visible, app.time, media.assets(frames), scale)
   if (b) {
-    $('clock').textContent = `${time.toFixed(2)} / ${b.duration.toFixed(2)} s`
-    $('head').style.left = time / b.duration * 100 + '%'
+    $('clock').textContent = `${app.time.toFixed(2)} / ${b.duration.toFixed(2)} s`
+    $('head').style.left = app.time / b.duration * 100 + '%'
   }
 }
-new ResizeObserver(fit).observe($('stage'))
+new ResizeObserver(() => { fit(); overlay() }).observe($('stage'))
 
 /** A scrub replaces its own earlier request; only the newest moment is decoded. */
-let wanted = -1, decoding = false
+let wanted = 0, decoding = false
 async function settle() {
-  wanted = time
+  wanted++
   if (decoding) return
   decoding = true
   try {
-    for (let t = NaN; t !== wanted && !playing;) {
-      t = wanted
+    for (let n = -1; n !== wanted && !app.playing;) {
+      n = wanted
       const b = board(); if (!b) break
       await media.loadImages(b)
-      const f = await media.framesAt(b, t, 1280)
-      if (playing) break
+      const f = await media.framesAt(b, app.time, 1280)
+      if (app.playing) break
       frames = f
       draw()
     }
@@ -69,35 +75,36 @@ async function settle() {
 }
 function seek(t: number) {
   const b = board(); if (!b) return
-  time = quantize(Math.min(Math.max(t, 0), b.duration))
-  draw(); settle()
+  app.time = quantize(Math.min(Math.max(t, 0), b.duration))
+  changed(); settle()
 }
 
 // MARK: playing
 
-let playing = false
 let run = 0
 let audio: AudioContext | null = null
 let nodes: AudioBufferSourceNode[] = []
 
 async function play() {
-  const b = board(); if (!b || playing) return
-  playing = true
+  const b = board(); if (!b || app.playing) return
+  app.playing = true
   const mine = ++run
   $('play').textContent = 'Pause'
-  if (time >= b.duration - 0.05) time = 0
+  finishTyping()
+  overlay()
+  if (app.time >= b.duration - 0.05) app.time = 0
   audio ??= new AudioContext()
   await audio.resume()
   await media.loadImages(b)
-  nodes = await media.schedule(audio, b, time, () => audio!.currentTime + 0.05)
+  nodes = await media.schedule(audio, b, app.time, () => audio!.currentTime + 0.05)
   if (mine !== run) { for (const n of nodes) n.stop(); return }
-  const t0 = audio.currentTime + 0.05 - time
+  const t0 = audio.currentTime + 0.05 - app.time
   for (const l of clips(b)) pump(b, l.id, mine)
   const tick = () => {
     if (mine !== run) return
     const t = audio!.currentTime - t0
     if (t >= b.duration) { pause(); seek(0); return }
-    time = Math.max(t, 0)
+    app.time = Math.max(t, 0)
     draw()
     requestAnimationFrame(tick)
   }
@@ -108,49 +115,65 @@ async function play() {
 async function pump(b: Board, id: string, mine: number) {
   const l = b.layers.find(l => l.id === id)!
   const wait = () => new Promise(requestAnimationFrame)
-  while (mine === run && time < l.start - 0.2) await wait()
-  if (mine !== run || time >= layerEnd(l, b)) return
-  const it = (await media.sink(l, 1280)).canvases(sourceTime(l, Math.max(time, l.start)))
+  while (mine === run && app.time < l.start - 0.2) await wait()
+  if (mine !== run || app.time >= layerEnd(l, b)) return
+  const it = (await media.sink(l, 1280)).canvases(sourceTime(l, Math.max(app.time, l.start)))
   for await (const f of it) {
-    while (mine === run && f.timestamp > l.trimStart + (time - l.start) * l.speed) await wait()
-    if (mine !== run || time >= layerEnd(l, b)) break
-    if (f.timestamp + f.duration >= sourceTime(l, time) - 0.1 && isVisible(l, b, time)) frames.set(id, f.canvas)
+    while (mine === run && f.timestamp > l.trimStart + (app.time - l.start) * l.speed) await wait()
+    if (mine !== run || app.time >= layerEnd(l, b)) break
+    if (f.timestamp + f.duration >= sourceTime(l, app.time) - 0.1 && isVisible(l, b, app.time)) frames.set(id, f.canvas)
   }
 }
 function pause() {
-  if (!playing) return
-  playing = false; run++
+  if (!app.playing) return
+  app.playing = false; run++
   for (const n of nodes) { try { n.stop() } catch { /* not started */ } }
   nodes = []
   $('play').textContent = 'Play'
-  seek(time)
+  seek(app.time)
 }
 
 // MARK: panel
 
-function panel() {
-  const b = board(); if (!doc || !b) return
-  $('file').textContent = doc.name
-  document.title = doc.name
-  $('boards').replaceChildren(...(doc.boards.length < 2 ? [] : doc.boards.map(x => {
-    const el = document.createElement('button')
-    el.textContent = x.name
-    el.ariaPressed = String(x === b)
-    el.onclick = () => { pause(); boardID = x.id; time = 0; panel(); fit(); settle() }
-    return el
-  })))
-  // Topmost layer first, as layers lists read.
-  $('rows').replaceChildren(...b.layers.toReversed().map(l => {
-    const row = document.createElement('div'), name = document.createElement('span'), track = document.createElement('div'), bar = document.createElement('div')
-    row.className = 'row'; track.className = 'track'; bar.className = `bar ${l.type}`
-    name.textContent = name.title = l.name
-    const x = (t: number) => Math.min(t / b.duration, 1) * 100 + '%'
-    bar.style.left = x(l.start); bar.style.width = `calc(${x(layerEnd(l, b))} - ${x(l.start)})`
-    track.append(bar, ...l.keys.map(k => { const d = document.createElement('i'); d.className = 'key'; d.style.left = x(k.time); return d }))
-    row.append(name, track)
-    return row
-  }))
+function boards() {
+  const d = doc(), b = board()
+  const go = (id: string) => { pause(); app.boardID = id; app.time = 0; frames = new Map(); select([]); fit(); settle() }
+  const tab = (text: string, run: () => void) => { const el = document.createElement('button'); el.textContent = text; el.onclick = run; return el }
+  const key = JSON.stringify([d?.boards.map(x => [x.id, x.name]), b?.id])
+  if ($('boards').dataset.key === key) return
+  $('boards').dataset.key = key
+  $('boards').replaceChildren(...(d ? [...d.boards.map(x => { const el = tab(x.name, () => go(x.id)); el.ariaPressed = String(x.id === b?.id); return el }),
+    Object.assign(tab('+ Board', async () => {
+      const now = board()!, preset = Object.entries(PRESETS).find(([, [w, h]]) => w === now.width && h === now.height)?.[0] ?? '9:16'
+      const [id] = await commit([{ op: 'addBoard', preset }])
+      if (id) go(id)
+    }), { title: 'Add a board' })] : []))
 }
+
+let size = ''
+onChange(() => {
+  const b = board(), next = `${b?.id} ${b?.width} ${b?.height}`
+  if (next !== size) { size = next; fit() } else draw()
+  if (app.playing) return
+  boards(); overlay(); timeline(); inspector()
+  $('record').classList.toggle('on', app.recording)
+  document.body.classList.toggle('recording', app.recording)
+}, s => toast(s))
+
+async function files() {
+  const list: { name: string }[] = await (await fetch('/api/files')).json()
+  const s = $<HTMLSelectElement>('files')
+  s.replaceChildren(...list.map(f => new Option(f.name, f.name)))
+  s.value = app.project
+}
+$('files').onpointerdown = files
+$('files').onchange = e => post('/api/open', { name: (e.target as HTMLSelectElement).value }).catch(e => toast(e.message)).finally(() => $('files').blur())
+$('new').onclick = () => { $('newfile').querySelector('form')!.reset(); $<HTMLDialogElement>('newfile').showModal() }
+$('newfile').addEventListener('close', () => {
+  const d = $<HTMLDialogElement>('newfile'), f = new FormData(d.querySelector('form')!)
+  if (d.returnValue === 'ok') post('/api/new', Object.fromEntries(f)).catch(e => toast(e.message))
+  d.returnValue = ''
+})
 
 let toastTimer = 0
 function toast(text: string, stay = false) {
@@ -160,30 +183,107 @@ function toast(text: string, stay = false) {
   if (!stay) toastTimer = window.setTimeout(() => { el.hidden = true }, 4000)
 }
 
-const post = (path: string, body: unknown = {}) =>
-  fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+// MARK: making and changing
 
-$('play').onclick = () => (playing ? pause() : play())
+async function add(kind: string) {
+  const b = board(); if (!b) return
+  pause(); finishTyping()
+  const w = b.width, frame = kind === 'text' ? [w * 0.1, b.height / 2 - 100, w * 0.8, 200] : [w / 2 - 200, b.height / 2 - 200, 400, 400]
+  const [id] = await commit([{ op: 'add', type: kind, board: b.id, props: { frame, ...(kind === 'text' ? { fontSize: 110, font: 'Space Grotesk', textColor: ink(b) } : {}) } }])
+  if (!id) return
+  select([id])
+  const l = selected()[0]
+  if (l?.type === 'text') type(l)
+}
+/** New words must be readable on the background they land on. */
+function ink(b: Board): string {
+  const c = (typeof b.background === 'string' ? b.background : b.background.colors[0]!).replace('#', '')
+  const n = (i: number) => parseInt(c.length <= 4 ? c[i]! + c[i]! : c.slice(i * 2, i * 2 + 2), 16)
+  return n(0) * 0.299 + n(1) * 0.587 + n(2) * 0.114 < 140 ? '#FFFFFF' : '#000000'
+}
+async function bring(list: FileList, at?: [number, number]) {
+  const b = board(); if (!b) return toast('Make a file first')
+  for (const f of list) {
+    toast(`Adding ${f.name}…`, true)
+    const q = new URLSearchParams({ name: f.name, board: b.id, start: '0', ...(at ? { x: String(Math.round(at[0])), y: String(Math.round(at[1])) } : {}) })
+    try {
+      const r = await fetch(`/api/import?${q}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: f })
+      const j = await r.json()
+      if (!r.ok) throw new Error(j.error)
+      select([j.id])
+    } catch (e) { toast((e as Error).message) }
+  }
+}
+for (const el of document.querySelectorAll<HTMLElement>('[data-add]')) el.onclick = () => add(el.dataset.add!)
+$('media').onclick = () => $('pick').click()
+$('pick').onchange = () => { const p = $<HTMLInputElement>('pick'); if (p.files?.length) bring(p.files).finally(() => { p.value = '' }) }
+addEventListener('dragover', e => { e.preventDefault(); $('stage').classList.add('drop') })
+addEventListener('dragleave', e => { if (!e.relatedTarget) $('stage').classList.remove('drop') })
+addEventListener('drop', e => { e.preventDefault(); $('stage').classList.remove('drop'); if (e.dataTransfer?.files.length) bring(e.dataTransfer.files, $('stage').contains(e.target as Node) ? point(e) : undefined) })
+
+actions.duplicate = async () => {
+  const ids = await commit(selected().map(l => ({ op: 'duplicate', layer: l.id })))
+  if (ids.length) select(ids)
+}
+actions.remove = () => {
+  const ls = selected()
+  if (app.key) {
+    const { layer, time } = app.key
+    app.key = null
+    commit([{ op: 'deleteKey', layer, time }])
+  } else if (ls.length) {
+    app.selection.clear()
+    // A locked layer is locked so that it cannot be lost by accident.
+    commit(ls.filter(l => !l.locked).map(l => ({ op: 'delete', layer: l.id })))
+  }
+}
+
+$('play').onclick = () => (app.playing ? pause() : play())
+$('record').onclick = () => { app.recording = !app.recording; changed() }
 $('undo').onclick = () => post('/api/undo')
+$('redo').onclick = () => post('/api/redo')
 $('export').onclick = async () => {
   const b = board(); if (!b) return
+  finishTyping()
   toast('Exporting…', true)
-  const r = await post('/api/export', { board: b.id })
-  const j = await r.json()
+  const j = await post('/api/export', { board: b.id }).catch(e => ({ error: e.message }))
   toast(j.error ?? `Saved ${j.path}`)
 }
 $('connect').textContent = `claude mcp add --transport http media-stitch-web ${location.origin}/mcp`
 $('connect').onclick = () => navigator.clipboard.writeText($('connect').textContent!).then(() => toast('Copied'))
+
 addEventListener('keydown', e => {
-  if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) playing ? pause() : play() }
-  if ((e.metaKey || e.ctrlKey) && e.key === 'z' && !e.shiftKey) { e.preventDefault(); post('/api/undo') }
+  // A field being typed in has its own undo, delete and arrows.
+  if ((e.target as Element).closest('input:not([type=checkbox], [type=color]), select, textarea, dialog, [contenteditable]')) return
+  const mod = e.metaKey || e.ctrlKey, key = e.key.toLowerCase()
+  const run = (f: () => void) => { e.preventDefault(); f() }
+  const arrow = ({ arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] } as Record<string, [number, number]>)[key]
+  if (mod && key === 'z') return run(() => post(e.shiftKey ? '/api/redo' : '/api/undo'))
+  if (mod && key === 'd') return run(actions.duplicate)
+  if (mod && key === 'a') return run(() => select((board()?.layers ?? []).filter(l => !l.locked).map(l => l.id)))
+  if (mod && (key === ']' || key === '[')) return run(() => { commit(selected().map(l => ({ op: 'order', layer: l.id, to: key === ']' ? 'forward' : 'backward' }))) })
+  if (mod) return
+  if (e.code === 'Space') return run(() => { if (!e.repeat) app.playing ? pause() : play() })
+  if (key === 'delete' || key === 'backspace') return run(actions.remove)
+  if (key === 'escape') return run(() => select([]))
+  if (key === 'enter' && selected()[0]?.type === 'text') return run(() => type(selected()[0]!))
+  if (key === ',' || key === '.') return run(() => { pause(); seek(app.time + (key === '.' ? 1 : -1) / 30) })
+  if (arrow) return run(() => {
+    const n = e.shiftKey ? 10 : 1
+    commit(selected().filter(l => !l.locked && l.type !== 'audio').flatMap(l => { const [x, y] = now(l).center; return change(l, { center: [x + arrow[0] * n, y + arrow[1] * n] }) }))
+  })
+  const kind = ({ t: 'text', r: 'rectangle', o: 'ellipse' } as Record<string, string>)[key]
+  if (kind && !e.repeat) run(() => add(kind))
 })
+startEditing(pause)
+startTimeline({ seek, pause })
+
 const ruler = $('ruler')
 const scrub = (e: PointerEvent) => {
   const r = ruler.getBoundingClientRect()
   seek((e.clientX - r.left) / r.width * (board()?.duration ?? 0))
 }
-ruler.onpointerdown = e => { pause(); ruler.setPointerCapture(e.pointerId); scrub(e) }
+ruler.onpointerdown = e => { finishTyping(); pause(); ruler.setPointerCapture(e.pointerId); scrub(e) }
 ruler.onpointermove = e => { if (ruler.hasPointerCapture(e.pointerId)) scrub(e) }
 
 // MARK: the server
@@ -203,7 +303,7 @@ async function job(m: any) {
     }
   } catch (e) {
     toast(String(e))
-    await post(`/api/result/${m.id}`, { error: String(e) })
+    await post(`/api/result/${m.id}`, { error: String(e) }).catch(() => {})
   }
 }
 
@@ -211,12 +311,20 @@ const events = new EventSource('/api/events')
 events.onmessage = e => {
   const m = JSON.parse(e.data)
   if (m.type === 'doc') {
-    const opened = m.doc && m.project !== media.project
-    if (playing) pause()
-    doc = m.doc
-    if (opened) { media.open(m.project); boardID = ''; time = 0; frames = new Map() }
-    time = Math.min(time, board()?.duration ?? 0)
-    panel(); fit(); settle()
+    const opened = m.project !== app.project
+    if (app.playing) pause()
+    if (opened) {
+      finishTyping(false)
+      app.project = m.project; app.boardID = ''; app.time = 0; app.selection = new Set(); app.key = null; app.recording = false
+      media.open(m.project)
+      frames = new Map()
+      document.title = m.project || 'Media Stitch Web'
+      files()
+    }
+    $('empty').hidden = !!m.doc
+    arrived(m.doc, m.rev, m.tag)
+    app.time = Math.min(app.time, board()?.duration ?? 0)
+    settle()
     if (m.note) toast(m.note)
   } else if (m.type === 'job') {
     queue = queue.then(() => job(m))

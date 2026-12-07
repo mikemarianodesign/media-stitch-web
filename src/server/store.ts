@@ -18,6 +18,9 @@ export class Store {
   project: string | null = null
   doc: Doc | null = null
   private history: Doc[] = []
+  private future: Doc[] = []
+  /** Grows with every change, across restarts, so the page knows which of its edits have landed. */
+  rev = Date.now()
   private saving: Promise<void> = Promise.resolve()
 
   constructor(root: string) { this.root = root }
@@ -44,7 +47,7 @@ export class Store {
     if (await stat(dir).catch(() => null)) throw new Error(`"${name}" already exists`)
     await mkdir(join(dir, 'media'), { recursive: true })
     await this.saving
-    this.project = name; this.doc = newDoc(name, preset); this.history = []
+    this.project = name; this.doc = newDoc(name, preset); this.history = []; this.future = []; this.rev++
     await this.save()
   }
 
@@ -52,21 +55,29 @@ export class Store {
     const doc = decode(JSON.parse(await readFile(join(this.dir(name), 'project.json'), 'utf8').catch(() => { throw new Error(`No file called "${name}"`) })))
     await this.saving
     doc.name = name
-    this.project = name; this.doc = doc; this.history = []
+    this.project = name; this.doc = doc; this.history = []; this.future = []; this.rev++
   }
 
   /** One call is one undo step. */
   async change(doc: Doc) {
     if (this.doc) this.history = [...this.history.slice(-99), this.doc]
-    this.doc = doc
-    await this.save()
+    this.future = []
+    await this.become(doc)
   }
-  async undo() {
-    const last = this.history.pop()
-    if (!last) return false
-    this.doc = last
-    await this.save()
+  async undo() { return this.step(this.history, this.future) }
+  async redo() { return this.step(this.future, this.history) }
+
+  private async step(from: Doc[], to: Doc[]) {
+    const next = from.pop()
+    if (!next) return false
+    to.push(this.doc!)
+    await this.become(next)
     return true
+  }
+  private async become(doc: Doc) {
+    this.doc = doc
+    this.rev++
+    await this.save()
   }
 
   private save() {

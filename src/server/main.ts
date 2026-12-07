@@ -2,16 +2,16 @@
 
 import { spawn } from 'node:child_process'
 import { createReadStream } from 'node:fs'
-import { readdir, stat } from 'node:fs/promises'
+import { mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import { homedir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { basename, extname, join, resolve, sep } from 'node:path'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
-import { board } from '../core/edits.ts'
+import { applyEdits, board } from '../core/edits.ts'
 import { refusal } from './guard.ts'
 import { Page } from './page.ts'
 import { Store } from './store.ts'
-import { tools } from './tools.ts'
+import { place, tools } from './tools.ts'
 
 const port = Number(process.env.PORT ?? 47614)
 const address = `http://localhost:${port}`
@@ -26,14 +26,14 @@ if (last) await store.open(last.name).catch(e => console.error(`Could not open $
 
 const WEIGHTS = ['400Regular', '500Medium', '700Bold', '800ExtraBold', '900Black']
 async function fonts() {
-  const out: { family: string; path: string }[] = []
+  const out: { family: string; weight: number; path: string }[] = []
   for (const [family, pkg, prefix] of [['Inter', 'inter', 'Inter'], ['Space Grotesk', 'space-grotesk', 'SpaceGrotesk']] as const)
     for (const w of WEIGHTS) {
       const path = join(here, 'node_modules/@expo-google-fonts', pkg, w, `${prefix}_${w}.ttf`)
-      if (await stat(path).catch(() => null)) out.push({ family, path })
+      if (await stat(path).catch(() => null)) out.push({ family, weight: parseInt(w), path })
     }
   for (const f of await readdir(join(store.root, 'fonts')).catch(() => []))
-    if (/\.(ttf|otf)$/i.test(f)) out.push({ family: basename(f, extname(f)), path: join(store.root, 'fonts', f) })
+    if (/\.(ttf|otf)$/i.test(f)) out.push({ family: basename(f, extname(f)), weight: 400, path: join(store.root, 'fonts', f) })
   return out
 }
 
@@ -72,6 +72,8 @@ async function body(req: IncomingMessage, limit = 2 ** 30) {
   return Buffer.concat(parts)
 }
 
+const json = async (req: IncomingMessage) => JSON.parse((await body(req)).toString())
+
 async function handle(req: IncomingMessage, res: ServerResponse) {
   const no = refusal(req, port)
   if (no) return sendJSON(res, 403, { error: no })
@@ -88,14 +90,40 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     return transport.handleRequest(req, res)
   }
   if (path === '/api/events') return page.join(res)
-  if (path === '/api/fonts') return sendJSON(res, 200, (await fonts()).map((f, i) => ({ family: f.family, url: `/fonts/${i}` })))
-  if (path === '/api/undo' && post) {
-    if (await store.undo()) page.show('Undone')
+  if (path === '/api/fonts') return sendJSON(res, 200, (await fonts()).map((f, i) => ({ family: f.family, weight: f.weight, url: `/fonts/${i}` })))
+  if ((path === '/api/undo' || path === '/api/redo') && post) {
+    const redo = path === '/api/redo'
+    if (await (redo ? store.redo() : store.undo())) page.show(redo ? 'Redone' : 'Undone')
     return sendJSON(res, 200, {})
+  }
+  if (path === '/api/edits' && post) {
+    const { edits, project, tag } = await json(req)
+    if (!store.doc || project !== store.project) return sendJSON(res, 409, { error: 'Another file is open now' })
+    const r = applyEdits(store.doc, edits)
+    if (r.outcomes.some(o => o.ok)) { const saved = store.change(r.doc); page.show(undefined, tag); await saved }
+    return sendJSON(res, 200, { rev: store.rev, outcomes: r.outcomes })
+  }
+  if (path === '/api/files') return sendJSON(res, 200, await store.list())
+  if ((path === '/api/open' || path === '/api/new') && post) {
+    const { name, preset } = await json(req)
+    await (path === '/api/new' ? store.create(name, preset) : store.open(name))
+    page.show()
+    return sendJSON(res, 200, {})
+  }
+  if (path === '/api/import' && post) {
+    const q = new URL(req.url!, address).searchParams
+    const dir = await mkdtemp(join(tmpdir(), 'media-stitch-'))
+    try {
+      const file = join(dir, basename(q.get('name') ?? 'file'))
+      await writeFile(file, await body(req, 2 ** 31 - 1))
+      const at = q.get('x') ? { center: [Number(q.get('x')), Number(q.get('y'))] } : {}
+      const { l } = await place(store, page, file, { board: q.get('board') ?? undefined, props: { ...at, start: Number(q.get('start') ?? 0) } })
+      return sendJSON(res, 200, { id: l.id })
+    } finally { await rm(dir, { recursive: true, force: true }) }
   }
   if (path === '/api/export' && post) {
     if (!store.doc) return sendJSON(res, 400, { error: 'No file is open' })
-    const j = await page.wait(page.export(store.doc, store.project!, board(store.doc, JSON.parse((await body(req)).toString()).board)), 3600)
+    const j = await page.wait(page.export(store.doc, store.project!, board(store.doc, (await json(req)).board)), 3600)
     return sendJSON(res, 200, { path: j.path, error: j.error })
   }
   if (path.startsWith('/api/result/') && post)

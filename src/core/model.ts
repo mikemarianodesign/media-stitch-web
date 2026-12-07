@@ -36,6 +36,7 @@ export interface Layer extends Animatable {
   type: LayerType
   name: string
   hidden: boolean
+  locked: boolean
   anchor: [number, number]
   blend: Blend
   stroke: Stroke | null
@@ -93,7 +94,7 @@ export const newDoc = (name: string, preset?: string): Doc => ({ version: 1, nam
 
 export function newLayer(type: LayerType, board: Board): Layer {
   return {
-    id: newID(), type, name: type, hidden: false,
+    id: newID(), type, name: type, hidden: false, locked: false,
     center: [board.width / 2, board.height / 2],
     size: type === 'text' ? [board.width * 0.8, 200] : [300, 300],
     rotation: 0, scale: 1, opacity: 1, blur: 0, cornerRadius: 0, anchor: [0.5, 0.5],

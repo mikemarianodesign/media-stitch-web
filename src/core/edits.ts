@@ -2,7 +2,7 @@
 // line per edit out. A bad edit is refused with a reason and the rest of the batch goes on.
 
 import { animated, quantize, resolve, setKey, valueAt } from './keyframes.ts'
-import { BLENDS, PRESETS, newBoard, newLayer, type Animatable, type Board, type Doc, type Easing, type Fill, type Layer, type LayerType, type Prop, type Reveal } from './model.ts'
+import { BLENDS, PRESETS, newID, newBoard, newLayer, type Animatable, type Board, type Doc, type Easing, type Fill, type Layer, type LayerType, type Prop, type Reveal } from './model.ts'
 
 export interface Outcome { ok: boolean; message: string; id?: string }
 class Refusal extends Error {}
@@ -84,11 +84,56 @@ function perform(doc: Doc, e: any): { message: string; id?: string } {
     case 'order': {
       const { b, l } = layer(doc, e)
       const from = b.layers.indexOf(l)
-      const to = ({ front: b.layers.length - 1, back: 0, forward: from + 1, backward: from - 1 } as any)[e.to]
-      if (to === undefined) refuse('to is front, back, forward or backward')
+      const to = ({ front: b.layers.length - 1, back: 0, forward: from + 1, backward: from - 1 } as any)[e.to] ?? e.index
+      if (!Number.isInteger(to)) refuse('to is front, back, forward or backward')
       b.layers.splice(from, 1)
       b.layers.splice(Math.max(to, 0), 0, l)
-      return { message: `${l.id} ${e.to}`, id: l.id }
+      return { message: `${l.id} ${e.to ?? e.index}`, id: l.id }
+    }
+    case 'duplicate': {
+      const { b, l } = layer(doc, e)
+      const copy = structuredClone(l)
+      copy.id = newID()
+      copy.name = `${l.name} copy`
+      const [x, y] = l.center
+      copy.center = [x + 40, y + 40]
+      for (const k of copy.keys) if (k.values.center) k.values.center = [k.values.center[0] + 40, k.values.center[1] + 40]
+      b.layers.splice(b.layers.indexOf(l) + 1, 0, copy)
+      return { message: copy.id, id: copy.id }
+    }
+    case 'shift': {
+      // The whole thing happens earlier or later: its keys go with it.
+      const { b, l } = layer(doc, e)
+      const first = Math.min(l.start, ...l.keys.map(k => k.time))
+      const by = quantize(clamp(num(e.by, 'by'), -first, Math.max(b.duration - 1 / 30 - l.start, 0)))
+      l.start = quantize(l.start + by)
+      if (l.end !== null) l.end = quantize(l.end + by)
+      for (const k of l.keys) k.time = quantize(k.time + by)
+      return { message: `${l.id} by ${by}s`, id: l.id }
+    }
+    case 'moveKey': {
+      const { l } = layer(doc, e)
+      const k = keyAt(l, e.time), to = quantize(time(e.to, 'to'))
+      if (to !== k.time) {
+        l.keys = l.keys.filter(x => x !== k)
+        // Dropped on another key, they become one.
+        setKey(l, to, k.values, { in: k.in, out: k.out })
+      }
+      return { message: `${l.id} to ${to}s`, id: l.id }
+    }
+    case 'deleteKey': {
+      const { l } = layer(doc, e)
+      const k = keyAt(l, e.time)
+      if (e.prop !== undefined) delete (k.values as any)[e.prop]
+      if (e.prop === undefined || !Object.keys(k.values).length) l.keys = l.keys.filter(x => x !== k)
+      return { message: l.id, id: l.id }
+    }
+    case 'easeKey': {
+      const { l } = layer(doc, e)
+      const k = keyAt(l, e.time)
+      if (e.in !== undefined) k.in = easing(e.in).a
+      if (e.out !== undefined) k.out = easing(e.out).b
+      return { message: l.id, id: l.id }
     }
     case 'board': {
       const b = board(doc, e.board)
@@ -112,7 +157,7 @@ function perform(doc: Doc, e: any): { message: string; id?: string } {
       return { message: b.name }
     }
   }
-  return refuse('unknown op; one of add, set, keyframe, animate, clearKeyframes, delete, order, board, addBoard, deleteBoard')
+  return refuse('unknown op; one of add, set, keyframe, animate, clearKeyframes, moveKey, deleteKey, easeKey, shift, duplicate, delete, order, board, addBoard, deleteBoard')
 }
 
 /** `under` a layer, `to: "back"`, or on top. */
@@ -142,6 +187,10 @@ function layer(doc: Doc, e: any): { b: Board; l: Layer } {
     if (l) return { b, l }
   }
   return refuse(`no layer ${e.layer ?? e.id}`)
+}
+
+function keyAt(l: Layer, t: any) {
+  return l.keys.find(k => Math.abs(k.time - num(t, 'time')) < 0.01) ?? refuse(`${l.id} has no key at ${t}s`)
 }
 
 // MARK: reading values
@@ -206,7 +255,7 @@ function keyValues(l: Layer, props: any, t: number): Partial<Animatable> {
   return out
 }
 
-const KEYABLE = new Set(['frame', 'center', 'x', 'y', 'size', 'opacity', 'volume', 'reveal', 'scale', 'blur', 'cornerRadius', 'fontSize', 'rotation', 'fill', 'textColor'])
+export const KEYABLE = new Set(['frame', 'center', 'x', 'y', 'size', 'opacity', 'volume', 'reveal', 'scale', 'blur', 'cornerRadius', 'fontSize', 'rotation', 'fill', 'textColor'])
 
 export function setProps(l: Layer, props: any, t: number) {
   const keyable = Object.fromEntries(Object.entries(props).filter(([k]) => KEYABLE.has(k)))
@@ -226,7 +275,7 @@ export function setProps(l: Layer, props: any, t: number) {
     if (KEYABLE.has(k)) continue
     switch (k) {
       case 'name': case 'text': case 'font': l[k] = str(v, k); break
-      case 'hidden': case 'muted': l[k] = bool(v, k); break
+      case 'hidden': case 'locked': case 'muted': l[k] = bool(v, k); break
       case 'weight': l.weight = clamp(num(v, k), 100, 900); break
       case 'lineHeight': case 'letterSpacing': l[k] = num(v, k); break
       case 'align': l.align = oneOf(v, ['left', 'center', 'right'], k); break

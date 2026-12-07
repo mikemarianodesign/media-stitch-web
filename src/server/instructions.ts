@@ -1,4 +1,4 @@
-export const instructions = `Media Stitch Web makes animated social posts and short video ads: boards of layers, keyframed over time, exported as MP4. These tools drive a tool running on the person's own computer. They watch in a browser tab; each apply_edits call is ONE undo step for them.
+export const instructions = `Media Stitch Web makes animated social posts and short video ads: boards of layers, keyframed over time, exported as MP4. These tools drive a tool running on the person's own computer. They watch in a browser tab; each apply_edits call is ONE undo step for them. They can edit by hand too, so call get_document again before changing something you have not looked at lately, and keep what they changed.
 
 The loop: new_file or open_file, then import_media and apply_edits, then get_screenshot at the moments that matter, fix, export, and judge the export. A screenshot is the exported frame exactly. Pass several times at once and look for: can it be read at phone size, is anything clipped, does each beat show something new. Screenshots and export need the browser tab open.
 

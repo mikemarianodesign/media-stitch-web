@@ -27,8 +27,9 @@ export class Page {
 
   get open() { return this.tabs.length > 0 }
   private send(tab: ServerResponse, m: unknown) { tab.write(`data: ${JSON.stringify(m)}\n\n`) }
-  private state(note?: string) { return { type: 'doc', project: this.store.project ?? '', doc: this.store.doc, note } }
-  show(note?: string) { for (const t of this.tabs) this.send(t, this.state(note)) }
+  private state(note?: string, tag?: string) { return { type: 'doc', project: this.store.project ?? '', doc: this.store.doc, rev: this.store.rev, note, tag } }
+  /** `tag` names the hand edit this carries, so the page that made it can stop drawing its own copy. */
+  show(note?: string, tag?: string) { for (const t of this.tabs) this.send(t, this.state(note, tag)) }
 
   /** Ask the newest tab. */
   private ask(m: object, seconds: number): Promise<any> {
