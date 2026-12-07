@@ -9,6 +9,8 @@ import { actions, inspector, setFonts } from './inspector.ts'
 import { layers, startLayers, toggleLayers } from './layers.ts'
 import { Media, clips } from './media.ts'
 import { exportVideo, screenshot } from './output.ts'
+import { fitBoard, place, startView, view, zoomKey } from './view.ts'
+import { startPanes } from './panes.ts'
 import { app, arrived, board, change, changed, commit, doc, now, onChange, post, select, selected } from './state.ts'
 import { startTimeline, timeline } from './timeline.ts'
 
@@ -29,27 +31,24 @@ let frames = new Map<string, HTMLCanvasElement | OffscreenCanvas>()
 // MARK: canvas
 
 const canvas = $<HTMLCanvasElement>('canvas')
+const gl = ck.MakeWebGLContext(ck.GetWebGLContext(canvas))!
 let surface: Surface | null = null
-let scale = 1
 
+/** The canvas covers the whole stage, and the board is drawn on it wherever the view has it. */
 function fit() {
-  const b = board(); if (!b) return
-  const box = $('stage').getBoundingClientRect()
-  const k = Math.max(Math.min((box.width - 40) / b.width, (box.height - 116) / b.height), 0.02)
-  const w = Math.max(Math.round(b.width * k * devicePixelRatio), 1), h = Math.max(Math.round(b.height * k * devicePixelRatio), 1)
+  const w = Math.max(Math.round($('stage').clientWidth * devicePixelRatio), 1), h = Math.max(Math.round($('stage').clientHeight * devicePixelRatio), 1)
   if (!surface || canvas.width !== w || canvas.height !== h) {
     surface?.delete()
     canvas.width = w; canvas.height = h
-    surface = ck.MakeWebGLCanvasSurface(canvas)
+    surface = ck.MakeOnScreenGLSurface(gl, w, h, ck.ColorSpace.SRGB)
   }
-  canvas.style.width = w / devicePixelRatio + 'px'
-  scale = w / b.width
+  place()
   draw()
 }
 function draw() {
   const b = board()
   const visible = b && app.editing ? { ...b, layers: b.layers.filter(l => l.id !== app.editing) } : b
-  if (visible && surface) renderer.drawBoard(surface, visible, app.time, media.assets(frames), scale, app.playing ? null : app.cropping)
+  if (visible && surface) renderer.drawBoard(surface, visible, app.time, media.assets(frames), view.k * devicePixelRatio, app.playing ? null : app.cropping, [view.x * devicePixelRatio, view.y * devicePixelRatio])
   if (b) {
     $('clock').textContent = `${app.time.toFixed(2)} / ${b.duration.toFixed(2)} s`
     $('timeline').style.setProperty('--head', app.time / b.duration * 100 + '%')
@@ -144,7 +143,7 @@ function pause() {
 
 function boards() {
   const d = doc(), b = board()
-  const go = (id: string) => { pause(); app.boardID = id; app.time = 0; frames = new Map(); select([]); fit(); settle() }
+  const go = (id: string) => { pause(); app.boardID = id; app.time = 0; frames = new Map(); select([]); fitBoard(); settle() }
   const tab = (text: string, run: () => void) => { const el = document.createElement('button'); el.textContent = text; el.onclick = run; return el }
   const key = JSON.stringify([d?.boards.map(x => [x.id, x.name]), b?.id])
   if ($('boards').dataset.key === key) return
@@ -161,7 +160,7 @@ function boards() {
 let size = ''
 onChange(() => {
   const b = board(), next = `${b?.id} ${b?.width} ${b?.height}`
-  if (next !== size) { size = next; fit() } else draw()
+  if (next !== size) { size = next; view.fitted = true; fit() } else draw()
   if (app.playing) return
   boards(); overlay(); layers(); timeline(); inspector(); ticks(); tools()
   $('record').classList.toggle('on', app.recording)
@@ -305,6 +304,7 @@ $('connect').onclick = () => navigator.clipboard.writeText(command).then(() => t
 addEventListener('keydown', e => {
   // A field being typed in has its own undo, delete and arrows.
   if ((e.target as Element).closest('input:not([type=checkbox], [type=color]), select, textarea, dialog, [contenteditable]')) return
+  if (zoomKey(e)) return e.preventDefault()
   const mod = e.metaKey || e.ctrlKey, key = e.key.toLowerCase()
   const run = (f: () => void) => { e.preventDefault(); f() }
   const arrow = ({ arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] } as Record<string, [number, number]>)[key]
@@ -332,6 +332,8 @@ addEventListener('keydown', e => {
 })
 startEditing(pause)
 startLayers(pause)
+startPanes()
+startView(() => { draw(); overlay() })
 startTimeline({ seek, pause })
 
 const ruler = $('ruler')

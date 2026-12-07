@@ -34,15 +34,17 @@ export class Renderer {
     this.families.add(family)
   }
 
-  /** `scale` is pixels per board point. */
-  drawBoard(surface: Surface, board: Board, t: number, assets: Assets, scale: number, cropping?: string | null) {
+  /** `scale` is pixels per board point; `at` is where the board's corner goes, on a surface that shows more than the board. */
+  drawBoard(surface: Surface, board: Board, t: number, assets: Assets, scale: number, cropping?: string | null, at?: [number, number]) {
     const s = new Scope()
     const canvas = surface.getCanvas()
     canvas.save()
-    canvas.clear(this.ck.BLACK)
+    canvas.clear(at ? this.ck.TRANSPARENT : this.ck.BLACK)
+    if (at) canvas.translate(at[0], at[1])
     canvas.scale(scale, scale)
     const bounds = this.ck.XYWHRect(0, 0, board.width, board.height)
     canvas.clipRect(bounds, this.ck.ClipOp.Intersect, false)
+    if (at) canvas.drawRect(bounds, this.paint(s, '#000000', 1, 1, 0, 0))
     canvas.drawRect(bounds, this.paint(s, board.background, board.width, board.height, 0, 0))
     for (const raw of board.layers) {
       if (raw.type === 'audio' || !isVisible(raw, board, t)) continue

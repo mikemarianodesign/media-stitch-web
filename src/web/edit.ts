@@ -6,7 +6,7 @@ import { app, board, change, changed, commit, drop, now, preview, select, select
 
 const HANDLES: Handle[] = [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]]
 const NS = 'http://www.w3.org/2000/svg'
-const stage = document.getElementById('stage')!, canvas = document.getElementById('canvas')!
+const stage = document.getElementById('stage')!, canvas = document.getElementById('board')!
 const svg = document.getElementById('overlay') as unknown as SVGSVGElement
 const editor = document.getElementById('editor')!, words = document.getElementById('words')!
 

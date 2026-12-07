@@ -16,6 +16,10 @@
     <button id="undo" class="plain" data-icon="undo" title="Undo (⌘Z)"></button>
     <button id="redo" class="plain" data-icon="redo" title="Redo (⇧⌘Z)"></button>
     <span class="rule"></span>
+    <button id="zoomout" class="plain" data-icon="zoom_out" title="Zoom out (⌘−)"></button>
+    <select id="zoom" aria-label="Zoom"><option value="" hidden></option><option value="fit">Fit board (⇧1)</option><option value="selection">Fit selection (⇧2)</option><option value="0.25">25%</option><option value="0.5">50%</option><option value="1">100% (⌘0)</option><option value="2">200%</option><option value="4">400%</option></select>
+    <button id="zoomin" class="plain" data-icon="zoom_in" title="Zoom in (⌘+)"></button>
+    <span class="rule"></span>
     <button id="connect" data-icon="smart_toy">Connect agent</button>
     <button id="export" class="primary" data-icon="download" title="Export this board as an MP4">Export</button>
   </header>
@@ -25,6 +29,7 @@
     <div id="layerlist" role="listbox" aria-label="Layers" aria-multiselectable="true"></div>
   </aside>
   <main id="stage">
+    <div id="board"></div>
     <canvas id="canvas"></canvas>
     <svg id="overlay"></svg>
     <div id="editor" hidden><div id="words" contenteditable="plaintext-only" spellcheck="false"></div></div>
@@ -47,6 +52,10 @@
     <div id="ruler"><div id="ticks"></div><i id="head"></i></div>
     <div id="rows"></div>
   </section>
+  <div class="grip" data-pane="left" role="separator" aria-orientation="vertical" aria-label="Resize layers" tabindex="0"></div>
+  <div class="grip" data-pane="right" role="separator" aria-orientation="vertical" aria-label="Resize properties" tabindex="0"></div>
+  <div class="grip" data-pane="bottom" role="separator" aria-orientation="horizontal" aria-label="Resize timeline" tabindex="0"></div>
+  <div class="grip" data-pane="name" role="separator" aria-orientation="vertical" aria-label="Resize layer names" tabindex="0"></div>
   <dialog id="newfile"><form method="dialog">
     <h2>New file</h2>
     <label><span>Name</span><input name="name" required autocomplete="off"></label>
