@@ -152,7 +152,7 @@ That last one works on any short video you have, even if it was made somewhere e
 | S, F | Split at the playhead, freeze the video frame for a second |
 | C | Crop |
 | ⌘+ and ⌘− | Zoom in, out |
-| ⌘0, ⇧1, ⇧2 | Zoom to 100%, fit the board, fit the selection |
+| ⌘0, ⇧1, ⇧2 | Zoom to 100%, fit all boards, fit the selection or board |
 | ⌘C, ⌘X, ⌘V | Copy, cut, paste layers or a keyframe. With nothing selected, copies the board. |
 | ⌥⌘V | Give the selected layers the animation of the one you copied |
 | ⌘G, ⇧⌘G | Group in a frame, ungroup |
@@ -175,7 +175,7 @@ On Windows and Linux, use Ctrl for ⌘, Alt for ⌥ and Shift for ⇧.
 - **Snapping:** hold ⌘ (Ctrl) while dragging to turn it off. Hold ⇧ for straight lines, proportions or 15° steps.
 - **Frames:** what's in a frame moves, turns and fades with it. Click picks the frame; double-click goes inside. Drag something wholly into a frame to put it in, or out to take it out. **Mask** fades the contents wherever the frame's fill is see-through.
 - **Pasting:** pictures and words from other apps paste too.
-- **Boards:** right-click a board's tab to copy, duplicate or delete it.
+- **Boards:** they sit side by side on the canvas. Click one to work on it, and drag a layer from one to another. Right-click a board's name to copy, duplicate, move or delete it.
 - **Layers:** the front one is first. Drag to reorder, double-click to rename, and ⇧ or ⌘ to pick several. Lock a backdrop so you stop picking it up by accident.
 - **Panels:** drag the line between two to resize them. Double-click it to put it back.
 
@@ -220,7 +220,7 @@ Settings also has the default shape for new files, your fonts, and a switch to k
 
 ## Not here yet
 
-A brand library, linked boards, chroma key, emoji, and other browsers.
+Chroma key, emoji, and other browsers.
 
 ## For developers
 

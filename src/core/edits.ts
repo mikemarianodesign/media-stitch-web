@@ -118,6 +118,18 @@ function perform(doc: Doc, e: any): { message: string; id?: string; ids?: string
       tidy(b)
       return { message: ls.map(l => l.id).join(', '), id: ls[0]?.id }
     }
+    case 'toBoard': {
+      // To another board, on top. `by` is how far apart the two boards measure the same spot.
+      const found = list(e.layers ?? [e.layer]).map(ref => layer(doc, { layer: ref, board: e.board })), b = found[0]?.b ?? refuse('no layers'), to = board(doc, e.to ?? refuse('to: a board'))
+      if (to === b) refuse('it is on that board already')
+      const ls = tops(b, b.layers.filter(x => found.some(f => f.l === x))), [dx, dy] = nums(e.by ?? [0, 0], 2, 'by') as [number, number]
+      const t = num(e.time ?? 0, 'time'), all = ls.flatMap(l => subtree(b, l))
+      for (const l of ls) { reparent(b, l, null, t); slide(l, dx, dy) }
+      b.layers = b.layers.filter(x => !all.includes(x))
+      inTime(all, to)
+      to.layers.push(...all)
+      return { message: `${ls.map(l => l.id).join(', ')} on ${to.name}`, id: ls[0]!.id, ids: ls.map(l => l.id) }
+    }
     case 'frame': {
       // Put a frame around some layers.
       const found = list(e.layers).map(ref => layer(doc, { layer: ref, board: e.board })), b = found[0]?.b ?? refuse('no layers')
@@ -230,6 +242,11 @@ function perform(doc: Doc, e: any): { message: string; id?: string; ids?: string
       if (e.name !== undefined) b.name = str(e.name, 'name')
       if (e.duration !== undefined) b.duration = quantize(clamp(num(e.duration, 'duration'), 0.1, 600))
       if (e.background !== undefined) b.background = fill(e.background)
+      if (e.index !== undefined) {
+        const to = clamp(Math.round(num(e.index, 'index')), 0, doc.boards.length - 1)
+        doc.boards = doc.boards.filter(x => x !== b)
+        doc.boards.splice(to, 0, b)
+      }
       if (e.preset !== undefined) [b.width, b.height] = preset(e.preset)
       return { message: b.name }
     }
@@ -267,7 +284,7 @@ function perform(doc: Doc, e: any): { message: string; id?: string; ids?: string
       return { message: b.name }
     }
   }
-  return refuse('unknown op; one of add, set, keyframe, animate, clearKeyframes, moveKey, deleteKey, easeKey, split, freeze, shift, duplicate, delete, order, place, frame, unframe, board, addBoard, duplicateBoard, deleteBoard')
+  return refuse('unknown op; one of add, set, keyframe, animate, clearKeyframes, moveKey, deleteKey, easeKey, split, freeze, shift, duplicate, delete, order, place, toBoard, frame, unframe, board, addBoard, duplicateBoard, deleteBoard')
 }
 
 /** `under` a layer, `to: "back"`, or on top. */
@@ -301,10 +318,7 @@ export const isMediaName = (s: string) => /^[^/\\\0]+$/.test(s) && !s.startsWith
 function paste(b: Board, ls: Layer[]) {
   const roots = ls.filter(l => !ls.some(x => x.id === l.parent))
   const move = (dx: number, dy: number) => {
-    for (const l of roots) {
-      l.center = [l.center[0] + dx, l.center[1] + dy]
-      for (const k of l.keys) if (k.values.center) k.values.center = [k.values.center[0] + dx, k.values.center[1] + dy]
-    }
+    for (const l of roots) slide(l, dx, dy)
   }
   const seen = roots.filter(l => l.type !== 'audio'), at = (l: Layer) => valueAt(l, 'center', l.start)
   const on = ([x, y]: [number, number]) => x >= 0 && x <= b.width && y >= 0 && y <= b.height
@@ -315,13 +329,21 @@ function paste(b: Board, ls: Layer[]) {
     const same = (a: Layer, x: Layer) => a.type === x.type && a.name === x.name && a.start === x.start && Math.hypot(at(a)[0] - at(x)[0], at(a)[1] - at(x)[1]) < 1
     for (let n = 0; n < 20 && seen.every(l => b.layers.some(x => same(x, l))); n++) move(40, 40)
   }
-  // Something that begins after a shorter board is over would never be seen.
+  inTime(ls, b)
+  b.layers.push(...ls)
+}
+/** A layer and its whole path. */
+function slide(l: Layer, dx: number, dy: number) {
+  l.center = [l.center[0] + dx, l.center[1] + dy]
+  for (const k of l.keys) if (k.values.center) k.values.center = [k.values.center[0] + dx, k.values.center[1] + dy]
+}
+/** Something that begins after a shorter board is over would never be seen. */
+function inTime(ls: Layer[], b: Board) {
   for (const l of ls) if (l.start >= b.duration - 1 / FPS) {
     for (const k of l.keys) k.time = Math.max(quantize(k.time - l.start), 0)
     if (l.end !== null) l.end = quantize(l.end - l.start)
     l.start = 0
   }
-  b.layers.push(...ls)
 }
 
 /** A layer named as a frame. */

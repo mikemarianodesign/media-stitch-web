@@ -2,6 +2,7 @@
 
 import { ancestors, isVisible, subtree, tops, type Layer } from '../core/model.ts'
 import { resizeCrop, slideCrop, visibleCrop, bounds, corners, handlePoint, hits, pivot, resize, snap, toBoard, type Handle, type Point } from '../core/geometry.ts'
+import { boardAt } from './view.ts'
 import { moveInto } from './tree.ts'
 import { toast } from './ui.ts'
 import { app, board, change, changed, commit, drop, now, preview, seen, within, select, selected } from './state.ts'
@@ -72,17 +73,21 @@ function pick(p: Point): Layer | undefined {
   return [hit, ...ancestors(b, hit)].findLast(l => !entered.has(l)) ?? hit
 }
 
-interface Drag { move(p: Point, e: PointerEvent): any[]; click?(): void; drop?(p: Point): any[]; from: Point; x: number; y: number; travelled: boolean; edits: any[] }
+interface Drag { move(p: Point, e: PointerEvent): any[]; click?(): void; drop?(p: Point): any[]; carry?: Layer[]; size?: Point; to?: string; from: Point; x: number; y: number; travelled: boolean; edits: any[] }
 let drag: Drag | null = null
 
-export function startEditing(pause: () => void) {
+export function startEditing(pause: () => void, focus: (board: string, keep?: string[]) => void) {
   stage.addEventListener('pointerdown', e => {
-    if (e.button || editor.contains(e.target as Node) || (e.target as Element).closest('#tools')) return
+    if (e.button || editor.contains(e.target as Node) || (e.target as Element).closest('#tools, #names')) return
     ;(document.activeElement as HTMLElement | null)?.blur()
     finishTyping()
     pause()
-    const b = board(); if (!b) return
-    const p = point(e), target = e.target as Element
+    if (!board()) return
+    const target = e.target as Element
+    // A press on another board is a press on that board, so it can pick up what is there.
+    const over = target.hasAttribute('data-handle') || target.hasAttribute('data-rotate') ? null : boardAt(point(e))
+    if (over) focus(over.b.id)
+    const p = point(e)
     const handle = target.getAttribute('data-handle'), only = selected()[0]
     const base = { from: p, x: e.clientX, y: e.clientY, travelled: false, edits: [] }
     if (app.cropping && only) {
@@ -101,7 +106,7 @@ export function startEditing(pause: () => void) {
       // only a click that goes nowhere picks what is on top.
       if (inside && !add) click = () => hit && select([hit.id])
       else if (hit) select([hit.id], add)
-      drag = { ...base, click, move: moving(), drop: dropping() }
+      drag = { ...base, click, move: moving(), drop: dropping(), carry: movable(), size: selected()[0] && now(selected()[0]!).size }
     }
     stage.setPointerCapture(e.pointerId)
   })
@@ -110,7 +115,9 @@ export function startEditing(pause: () => void) {
     // A click is a drag of no length, and must not move anything.
     if (!drag.travelled && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 3) return
     drag.travelled = true
-    drag.edits = drag.move(point(e), e)
+    const p = point(e)
+    drag.edits = drag.move(p, e)
+    crossing(drag, p)
     preview(drag.edits)
   })
   const end = (keep: boolean, p?: Point) => {
@@ -118,7 +125,11 @@ export function startEditing(pause: () => void) {
     drag = null
     app.guides = { x: null, y: null }
     if (!d) return
-    if (d.travelled && keep) { const more = p && d.drop?.(p); commit(more?.length ? more : d.edits) }
+    if (d.travelled && keep) {
+      const more = p && !d.to ? d.drop?.(p) : null
+      commit(more?.length ? more : d.edits)
+      if (d.to) { focus(d.to, d.carry!.map(l => l.id)); toast(`Moved to ${board()!.name}`) }
+    }
     else { drop(); if (keep) d.click?.() }
     changed()
   }
@@ -126,7 +137,7 @@ export function startEditing(pause: () => void) {
   stage.addEventListener('pointercancel', () => end(false))
   addEventListener('keydown', e => { if (e.key === 'Escape' && drag) { end(false); e.stopImmediatePropagation() } }, true)
   stage.addEventListener('dblclick', e => {
-    if ((e.target as Element).closest('#tools')) return
+    if ((e.target as Element).closest('#tools, #names')) return
     const b = board(), p = point(e), picked = pick(p), leaf = deepest(p)
     if (app.cropping) { app.cropping = null; changed(); return }
     // Into a frame, a step at a time; then whatever the thing itself does.
@@ -141,6 +152,18 @@ export function startEditing(pause: () => void) {
   })
 }
 
+/** Carried over another board, it is on that board: the pointer says which. */
+function crossing(d: Drag, p: Point) {
+  const over = d.carry?.length ? boardAt(p) : undefined
+  d.to = over && over.b.id !== board()!.id ? over.b.id : undefined
+  if (!d.to) return
+  app.guides = { x: null, y: null }
+  const held = d.carry!.length === 1 && laidOut(d.carry![0]!)
+  if (held) d.edits = []
+  d.edits.push({ op: 'toBoard', layers: d.carry!.map(l => l.id), to: d.to, by: [-over!.x, 0], time: app.time })
+  // A layout had it where it was, so it goes where the pointer is.
+  if (held) d.edits.push({ op: 'set', layer: d.carry![0]!.id, time: app.time, props: { center: [round(p[0] - over!.x), round(p[1])], size: d.size } })
+}
 const at = (l: Layer, t = seen(l)) => ({ l, t })
 
 function moving(): Drag['move'] {

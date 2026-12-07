@@ -1,9 +1,9 @@
-import CanvasKitInit, { type CanvasKit, type Surface } from 'canvaskit-wasm'
+import CanvasKitInit, { type CanvasKit, type Image, type Surface } from 'canvaskit-wasm'
 import wasm from 'canvaskit-wasm/bin/canvaskit.wasm?url'
 import { quantize } from '../core/keyframes.ts'
 import { bounds } from '../core/geometry.ts'
 import { PRESETS, isVisible, layerEnd, moves, tops, sourceTime, type Board, type Doc } from '../core/model.ts'
-import { Renderer } from '../render/skia.ts'
+import { Renderer, type Assets } from '../render/skia.ts'
 import { copyBoard, pasteAnimation, startClipboard } from './clipboard.ts'
 import { crop, finishTyping, overlay, point, startEditing, type } from './edit.ts'
 import { icon, setIcon } from './icons.ts'
@@ -13,7 +13,7 @@ import { layers, startLayers, toggleLayers } from './layers.ts'
 import { Media, clips } from './media.ts'
 import { critique } from './critique.ts'
 import { exportVideo, picture, screenshot } from './output.ts'
-import { fitBoard, place, startView, view, spaceDown, startSpace, zoomKey } from './view.ts'
+import { boardAt, carryOver, centerBoard, fitBoard, place, row, startView, view, spaceDown, startSpace, zoomKey } from './view.ts'
 import { startPanes } from './panes.ts'
 import { app, arrived, board, change, changed, commit, doc, measureWith, now, onChange, post, remeasure, seen, select, selected, within } from './state.ts'
 import { startTimeline, timeline } from './timeline.ts'
@@ -27,7 +27,14 @@ const media = new Media(renderer)
 measureWith(renderer.textSize)
 await loadFonts(renderer)
 
-let frames = new Map<string, HTMLCanvasElement | OffscreenCanvas>()
+type Frames = Map<string, HTMLCanvasElement | OffscreenCanvas>
+let frames: Frames = new Map()
+/** The boards not being worked on: where each one's playhead was left, and its clips' frames there. */
+const playheads = new Map<string, number>(), held = new Map<string, { key: string; frames: Frames }>()
+/** A board not looked at yet shows some way in, since an animation often opens on nothing. */
+const playhead = (b: Board) => Math.min(playheads.get(b.id) ?? (moves(b) ? quantize(b.duration * 0.3) : 0), b.duration)
+/** A layer dragged over another board is still drawn with the frame it had. */
+const assets = () => media.assets(new Map([...[...held.values()].flatMap(h => [...h.frames]), ...frames]))
 
 // MARK: canvas
 
@@ -50,11 +57,26 @@ function draw() {
   const b = board()
   // Hidden, not taken out, or what it is in would close up around it.
   const visible = b && app.editing ? { ...b, layers: b.layers.map(l => l.id === app.editing ? { ...l, opacity: 0, keys: l.keys.map(k => ({ ...k, values: { ...k.values, opacity: undefined } })) } : l) } : b
-  if (visible && surface) renderer.drawBoard(surface, visible, app.time, media.assets(frames), view.k * devicePixelRatio, app.playing ? null : app.cropping, [view.x * devicePixelRatio, view.y * devicePixelRatio])
+  if (visible && surface) {
+    const d = devicePixelRatio, k = view.k * d, pictures = assets()
+    beside(surface, pictures)
+    renderer.drawBoard(surface, visible, app.time, pictures, k, app.playing ? null : app.cropping, [view.x * d, view.y * d], true)
+  }
   if (b) {
     $('clock').textContent = `${app.time.toFixed(2)} / ${b.duration.toFixed(2)} s`
     $('timeline').style.setProperty('--head', app.time / b.duration * 100 + '%')
   }
+}
+/** The other boards. While one plays they are a picture, so playing costs the same however many there are. */
+let backdrop: { image: Image; key: string; doc: Doc | null } | null = null
+function beside(s: Surface, pictures: Assets) {
+  const d = devicePixelRatio, c = s.getCanvas(), key = [view.x, view.y, view.k, canvas.width, canvas.height, board()!.id].join()
+  if (!app.playing || backdrop?.key !== key || backdrop.doc !== doc()) { backdrop?.image.delete(); backdrop = null }
+  c.clear(ck.TRANSPARENT)
+  if (backdrop) return c.drawImage(backdrop.image, 0, 0, null)
+  const others = row().filter(({ b, x }) => b.id !== board()!.id && view.x + (x + b.width) * view.k > 0 && view.x + x * view.k < view.width)
+  for (const { b, x } of others) renderer.drawBoard(s, b, playhead(b), pictures, view.k * d, null, [(view.x + x * view.k) * d, view.y * d], true)
+  if (app.playing && others.length) backdrop = { image: s.makeImageSnapshot(), key, doc: doc() }
 }
 new ResizeObserver(() => { fit(); overlay() }).observe($('stage'))
 
@@ -73,8 +95,25 @@ async function settle() {
       if (app.playing) break
       frames = f
       draw()
+      if (n === wanted) await settleOthers(() => n !== wanted || app.playing)
     }
   } catch (e) { toast(String(e)) } finally { decoding = false }
+}
+/** The other boards' pictures, and their clips' frames where they have changed. */
+async function settleOthers(stop: () => boolean) {
+  const ids = doc()?.boards.map(b => b.id) ?? []
+  for (const id of held.keys()) if (!ids.includes(id)) held.delete(id)
+  for (const { b } of row()) {
+    if (stop()) return
+    if (b.id === board()?.id) continue
+    const t = playhead(b), key = JSON.stringify([t, b.duration, clips(b).map(l => [l.id, l.media, l.start, l.end, l.trimStart, l.speed, l.freezeAt]), b.layers.filter(l => l.type === 'image').map(l => l.media)])
+    if (held.get(b.id)?.key === key) continue
+    await media.loadImages(b)
+    const f = await media.framesAt(b, t, 1280)
+    if (stop()) return
+    held.set(b.id, { key, frames: f })
+    draw()
+  }
 }
 function seek(t: number) {
   const b = board(); if (!b) return
@@ -143,12 +182,37 @@ function pause() {
 
 // MARK: panel
 
-const go = (id: string) => { pause(); finishTyping(); app.boardID = id; app.time = 0; frames = new Map(); select([]); fitBoard(); settle() }
+/** Work on another board, where it is. */
+function focus(id: string, keep: string[] = []) {
+  const from = board(), to = doc()?.boards.find(b => b.id === id)
+  if (!from || !to || from === to) return
+  pause(); finishTyping()
+  playheads.set(from.id, app.time)
+  held.set(from.id, { key: '', frames })
+  app.time = playhead(to)
+  frames = held.get(id)?.frames ?? new Map()
+  held.delete(id)
+  app.boardID = id; app.cropping = null; app.hover = null
+  app.guides = { x: null, y: null }
+  select(keep)
+  settle()
+}
+/** And bring it into view. */
+function go(id: string) {
+  const was = view.fitted
+  focus(id)
+  if (was === 'board') fitBoard()
+  else if (!was) centerBoard()
+}
 function boardMenu(id: string, under: HTMLElement) {
-  if (id !== board()?.id) go(id)
+  focus(id)
   menu(under, [
     ['content_copy', 'Copy', () => copyBoard()],
     ['dashboard', 'Duplicate', async () => { const [made] = await commit([{ op: 'duplicateBoard', board: id }]); if (made) go(made) }],
+    ...([[-1, 'keyboard_arrow_left', 'Move left'], [1, 'keyboard_arrow_right', 'Move right']] as const).flatMap(([by, glyph, word]) => {
+      const i = doc()!.boards.findIndex(b => b.id === id) + by
+      return i < 0 || i >= doc()!.boards.length ? [] : [[glyph, word, () => { commit([{ op: 'board', board: id, index: i }]) }] as [string, string, () => void]]
+    }),
     ...(doc()!.boards.length > 1 ? [null, ['delete', 'Delete', () => { commit([{ op: 'deleteBoard', board: id }]); toast('Deleted the board. Undo brings it back.') }, true] as [string, string, () => void, boolean]] : []),
   ])
 }
@@ -167,10 +231,26 @@ function boards() {
   if (d) $('boards').lastElementChild!.append(icon('add'))
 }
 
-let size = ''
+const names = $('names')
+names.onclick = e => { const id = (e.target as HTMLElement).dataset.id; if (id) focus(id) }
+names.oncontextmenu = e => { const el = e.target as HTMLElement; e.preventDefault(); if (el.dataset.id) boardMenu(el.dataset.id, el) }
+names.ondblclick = e => { const id = (e.target as HTMLElement).dataset.id; if (id) { focus(id); fitBoard() } }
+
+let size = '', last = { project: '', id: '', shape: '' }
 onChange(() => {
-  const b = board(), next = `${b?.id} ${b?.width} ${b?.height}`
-  if (next !== size) { size = next; view.fitted = true; fit() } else draw()
+  const b = board(), next = JSON.stringify([app.project, b?.id, doc()?.boards.map(b => [b.id, b.name, b.width, b.height])])
+  if (next !== size) {
+    const shape = `${b?.width} ${b?.height}`
+    size = next
+    if (app.project !== last.project) view.fitted = 'all'
+    else if (b && b.id !== last.id) {
+      // Pressed, it stays where it is; deleted, there is nowhere to stay.
+      if (carryOver(last.id)) { if (view.fitted === 'board') view.fitted = null }
+      else { view.fitted = 'all'; app.boardID = b.id; app.time = playhead(b) }
+    } else if (shape !== last.shape) view.fitted ??= 'board'
+    last = { project: app.project, id: b?.id ?? '', shape }
+    fit()
+  } else draw()
   if (app.playing) return
   boards(); overlay(); layers(); timeline(); inspector(); ticks(); tools()
   $('record').classList.toggle('on', app.recording)
@@ -260,7 +340,8 @@ $('media').onclick = () => $('pick').click()
 $('pick').onchange = () => { const p = $<HTMLInputElement>('pick'); if (p.files?.length) bring([...p.files]).finally(() => { p.value = '' }) }
 addEventListener('dragover', e => { e.preventDefault(); if (!topmost()) $('stage').classList.add('drop') })
 addEventListener('dragleave', e => { if (!e.relatedTarget) $('stage').classList.remove('drop') })
-addEventListener('drop', e => { e.preventDefault(); $('stage').classList.remove('drop'); const dropped = [...e.dataTransfer?.files ?? []], fonts = dropped.filter(isFont); if (fonts.length) addFonts(fonts); const rest = dropped.filter(f => !isFont(f)); if (rest.length && !topmost()) bring(rest, $('stage').contains(e.target as Node) ? point(e) : undefined) })
+addEventListener('drop', e => { e.preventDefault(); $('stage').classList.remove('drop'); const dropped = [...e.dataTransfer?.files ?? []], fonts = dropped.filter(isFont); if (fonts.length) addFonts(fonts); const rest = dropped.filter(f => !isFont(f)); if (rest.length && !topmost()) bring(rest, $('stage').contains(e.target as Node) ? aim(e) : undefined) })
+const aim = (e: DragEvent) => { const over = boardAt(point(e)); if (over) focus(over.b.id); return point(e) }
 
 actions.duplicate = async () => {
   const ids = await commit(tops(board()!, selected()).map(l => ({ op: 'duplicate', layer: l.id })))
@@ -378,7 +459,7 @@ addEventListener('keydown', e => {
   const kind = ({ t: 'text', r: 'rectangle', o: 'ellipse' } as Record<string, string>)[key]
   if (kind && !e.repeat) run(() => add(kind))
 })
-startEditing(pause)
+startEditing(pause, focus)
 startClipboard({ pause, remove: () => actions.remove(), goTo: go, bring, write: text => add('text', text) })
 startLayers(pause)
 startPanes()
@@ -445,7 +526,7 @@ events.onmessage = e => {
       finishTyping(false)
       app.project = m.project; app.boardID = ''; app.time = 0; app.selection = new Set(); app.key = null; app.cropping = null; app.recording = false
       media.open(m.project)
-      frames = new Map()
+      frames = new Map(); held.clear(); playheads.clear()
       document.title = m.project || 'Media Stitch Web'
       files()
     }

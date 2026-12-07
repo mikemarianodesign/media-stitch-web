@@ -99,10 +99,10 @@ Each edit is one of:
 {op:"keyframe", layer, time, props, easing?, out?}
 {op:"clearKeyframes", layer, props?:[names]}  {op:"moveKey", layer, time, to}  {op:"deleteKey", layer, time}
 {op:"split", layer, time} cuts in two  {op:"freeze", layer, time, duration} holds a frame of a video, then carries on
-{op:"shift", layer, by} moves a layer and its keys in time  {op:"duplicate", layer, to?: board} copies it, to another board if you say
+{op:"shift", layer, by} moves a layer and its keys in time  {op:"duplicate", layer, to?: board} copies it, to another board if you say  {op:"toBoard", layers:[...], to: board, by?:[x, y]} moves layers to another board
 {op:"delete", layer}  {op:"order", layer, to:"front"|"back"|"forward"|"backward"}
 {op:"frame", layers:[...], props?} groups layers in a new frame  {op:"unframe", layer} ungroups  {op:"place", layers:[...], in: frame or null, or before or after: layer}
-{op:"board", board?, name?, duration?, background?, preset?}  {op:"addBoard", name, preset}  {op:"duplicateBoard", board, name?}  {op:"deleteBoard", board}
+{op:"board", board?, name?, duration?, background?, preset?, index? (its place in the row)}  {op:"addBoard", name, preset}  {op:"duplicateBoard", board, name?}  {op:"deleteBoard", board}
 layer is an id or a unique name, so a layer added earlier in the batch can be named later in it.
 Animatable props: frame, center, x, y, size, rotation, scale, opacity, blur, cornerRadius, fontSize, reveal, volume, fill, textColor, crop [x, y, width, height] in fractions of the picture (animate it for a push-in; null resets).
 Other props: name, hidden, locked (the person cannot pick it up on the canvas; lock backdrops and glows), start, end, anchor, blend (normal, multiply, screen, overlay, plus), stroke {color,width}, shadow {color,x,y,blur}, text, font (any Google Font by its exact name; see find_fonts), weight (100 to 900), align, lineHeight, letterSpacing (% of size), revealStyle, revealUnit, sizing (fill, fit), trimStart, speed, muted, freezeAt (source seconds), fit for text (box; width: the box is as big as the words; height: as tall as they wrap).

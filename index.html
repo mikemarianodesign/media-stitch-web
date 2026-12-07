@@ -18,7 +18,7 @@
     <button id="redo" class="plain" data-icon="redo" title="Redo (⇧⌘Z)"></button>
     <span class="rule"></span>
     <button id="zoomout" class="plain" data-icon="zoom_out" title="Zoom out (⌘−)"></button>
-    <select id="zoom" aria-label="Zoom"><option value="" hidden></option><option value="fit">Fit board (⇧1)</option><option value="selection">Fit selection (⇧2)</option><option value="0.25">25%</option><option value="0.5">50%</option><option value="1">100% (⌘0)</option><option value="2">200%</option><option value="4">400%</option></select>
+    <select id="zoom" aria-label="Zoom"><option value="" hidden></option><option value="fit">Fit all boards (⇧1)</option><option value="selection">Fit selection or board (⇧2)</option><option value="0.25">25%</option><option value="0.5">50%</option><option value="1">100% (⌘0)</option><option value="2">200%</option><option value="4">400%</option></select>
     <button id="zoomin" class="plain" data-icon="zoom_in" title="Zoom in (⌘+)"></button>
     <span class="rule"></span>
     <button class="plain" data-settings="" data-icon="settings" title="Settings (⌘,)"></button>
@@ -31,8 +31,10 @@
     <div id="layerlist" role="listbox" aria-label="Layers" aria-multiselectable="true"></div>
   </aside>
   <main id="stage">
+    <div id="sheets"></div>
     <div id="board"></div>
     <canvas id="canvas"></canvas>
+    <div id="names"></div>
     <svg id="overlay"></svg>
     <div id="editor" hidden><div id="words" contenteditable="plaintext-only" spellcheck="false"></div></div>
     <p id="toast" hidden></p>

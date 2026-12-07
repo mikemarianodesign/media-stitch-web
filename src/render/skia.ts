@@ -36,12 +36,12 @@ export class Renderer {
     this.sizes.clear()
   }
 
-  /** `scale` is pixels per board point; `at` is where the board's corner goes, on a surface that shows more than the board. */
-  drawBoard(surface: Surface, board: Board, t: number, assets: Assets, scale: number, cropping?: string | null, at?: [number, number]) {
+  /** `scale` is pixels per board point; `at` is where the board's corner goes, on a surface that shows more than the board; `over` leaves what is on it already. */
+  drawBoard(surface: Surface, board: Board, t: number, assets: Assets, scale: number, cropping?: string | null, at?: [number, number], over = false) {
     const s = new Scope()
     const canvas = surface.getCanvas()
     canvas.save()
-    canvas.clear(at ? this.ck.TRANSPARENT : this.ck.BLACK)
+    if (!over) canvas.clear(at ? this.ck.TRANSPARENT : this.ck.BLACK)
     if (at) canvas.translate(at[0], at[1])
     canvas.scale(scale, scale)
     const bounds = this.ck.XYWHRect(0, 0, board.width, board.height)
