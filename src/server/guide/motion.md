@@ -25,6 +25,7 @@ A still device on a flat gradient with hard cuts looks unfinished. Build these i
 
 ## Footage
 
+- To land a moment of the source on a moment of the board: trimStart = source moment - (board moment - start) x speed.
 - A clip starts ON the action: within 0.3 s of something happening. Use speed to fit two or three of it in.
 - Back-to-back clips share a time: one's end is the next one's start, since end is exclusive.
 - Punch in: set anchor to the point that matters, then key scale 1 to 1.25 with snap. Or key crop, a push that leaves the frame where it is.
@@ -37,6 +38,16 @@ A still device on a flat gradient with hard cuts looks unfinished. Build these i
 - Nothing is ever quite still: rotation plus or minus 1.4 degrees every 4 s, or a 2 to 4% push-in.
 - A whip. Out: center -1100 in x, rotation -9, blur 0 to 22, over 0.33 s. In: from +820 with blur 20, over 0.36 s, easing ease, starting 0.1 s BEFORE the other finishes. Any later, or with overshoot, and a few frames are empty.
 - The layer on its way out goes in FRONT, or the new backdrop hides it on the cut.
+
+## Scenes
+
+Make each scene one frame as big as the board, with everything in it, so that it whips, slides or zooms as one thing:
+
+    {op:"add", type:"frame", to:"back", props:{name:"Scene 1", frame:[0,0,1080,1920], fill:"#101014", end:3.1}}
+    {op:"add", type:"frame", to:"back", props:{name:"Scene 2", frame:[0,0,1080,1920], fill:"#7a1020", start:2.7}}
+    {op:"animate", layer:"Scene 1", at:2.7, duration:0.4, from:{x:0}, to:{x:-1080}, easing:"ease"}
+
+Each goes to the back, so the one on its way out is in front. The next is already there underneath; nothing is ever empty. Then add the rest with in: "Scene 1".
 
 ## The end
 

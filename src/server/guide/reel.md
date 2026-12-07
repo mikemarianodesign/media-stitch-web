@@ -8,7 +8,7 @@ The video is made OF the product: its own logo, colours, fonts, pictures and rec
 
 - Look in the project first: its art, icons, fonts, store listing, brand colours, release notes. Never invent a screen. If there is no footage, ask for a recording or say how to make one.
 - Its own font first. If that is on Google Fonts, just use the name (find_fonts). If not, put the .ttf or .otf files in the fonts folder inside the workspace list_files reports, and ask the person to reload the page. Two typefaces at most: one for headlines, one for the rest.
-- Watch the footage before planning. Place a clip and get_screenshot a dozen moments of it, or run critique on it: that makes a contact sheet. Write down when each thing happens, to the tenth of a second.
+- Watch the footage before planning: critique on its path makes a contact sheet, and with from and to looks closely. Write down when each thing happens, to the tenth of a second.
 
 ## 2. One idea
 
@@ -36,4 +36,4 @@ Read guide "motion" before building and "critique" after exporting. Compose each
 
 ## Sound
 
-Best first: the product's own music and effects; a track the person gives you; none. Ask; never use a song they have no rights to. Many people add sound where they post, so silent is a fair answer. Import WAV when there is a choice, aim for -14 LUFS, and put a short fade on volume at the end.
+Best first: the product's own music and effects; a track the person gives you; none. Ask; never use a song they have no rights to. Many people add sound where they post, so silent is a fair answer. Import WAV when there is a choice. volume is 0 to 1: music about 0.4 under effects at 0.8, and a short fade at the end. Export brings the whole to -14 LUFS, so only the balance is yours. There is nothing here to find a tempo: ask, or measure it with a tool of your own.

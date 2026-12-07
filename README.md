@@ -32,7 +32,8 @@
 - Works with Claude Code, Cursor, VS Code or any agent that can use MCP tools
 - The agent makes layers, animates them, and looks at screenshots of its work
 - A built-in guide to pacing, motion and layout, which you can edit
-- Critiques any finished video: readability, pacing, empty frames, loudness
+- Critiques any finished video: readability, pacing, transitions, empty frames, loudness
+- Evens out the sound of every MP4 to -14 LUFS, the usual level for social apps
 - Each change it makes is one undo step
 
 **Pictures and video**
