@@ -1,0 +1,97 @@
+// The Settings panel. Everything takes effect at once.
+
+import { PRESETS } from '../core/model.ts'
+import { iconButton } from './icons.ts'
+import { post } from './state.ts'
+import { $, ago, attempt, bin, button, el, finder, toast } from './ui.ts'
+
+interface Settings { folder: string; fixed: boolean; agents: boolean; preset: string; duration: number; agentAt: number }
+export interface Font { family: string; weight: number; url: string; file?: string }
+
+const panel = $<HTMLDialogElement>('settings'), inside = $('settingsbody')
+let loadFonts: () => Promise<Font[]>
+let now: Settings
+
+export function startSettings(fonts: () => Promise<Font[]>) {
+  loadFonts = fonts
+  for (const b of document.querySelectorAll<HTMLElement>('[data-settings]')) b.onclick = () => showSettings(b.dataset.settings!)
+  $('closesettings').onclick = () => panel.close()
+  panel.addEventListener('close', () => { if (panel.contains($('toast'))) (document.querySelector('dialog[open]') ?? $('stage')).append($('toast')) })
+  const pick = $<HTMLInputElement>('pickfont')
+  pick.onchange = () => { if (pick.files?.length) addFonts([...pick.files]).finally(() => { pick.value = '' }) }
+}
+
+export const isFont = (f: File) => /\.(ttf|otf)$/i.test(f.name)
+export async function addFonts(list: File[]) {
+  await attempt(async () => {
+    for (const f of list) {
+      const r = await fetch(`/api/fonts?${new URLSearchParams({ name: f.name })}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: f })
+      if (!r.ok) throw new Error((await r.json()).error)
+    }
+    await loadFonts()
+    toast(`Added ${list.map(f => f.name.replace(/\.\w+$/, '')).join(', ')}`)
+  })
+  if (panel.open) await draw()
+}
+
+export async function showSettings(section = '') {
+  await attempt(async () => {
+    await draw()
+    if (!panel.open) panel.showModal()
+    if (section) document.getElementById(`set-${section}`)?.scrollIntoView()
+    else inside.scrollTop = 0
+    panel.focus()
+  })
+}
+
+async function set(m: Partial<Settings>) { await attempt(async () => { now = await post('/api/settings', m); if (m.folder) await loadFonts() }); await draw() }
+
+async function draw() {
+  now = await (await fetch('/api/settings')).json()
+  const fonts = (await (await fetch('/api/fonts')).json() as Font[]).filter(f => f.file)
+  const scroll = inside.scrollTop
+  inside.replaceChildren(folder(), agents(), newFiles(), fontList(fonts))
+  inside.scrollTop = scroll
+}
+
+const part = (id: string, title: string, note: string, ...kids: Node[]) => el('section', { id: `set-${id}` }, el('h3', { textContent: title }), ...(note ? [el('p', { textContent: note })] : []), ...kids)
+const row = (label: string, control: Node) => el('label', { className: 'setting' }, el('span', { textContent: label }), control)
+
+function folder() {
+  const field = el('input', { value: now.folder, disabled: now.fixed, ariaLabel: 'Files folder', spellcheck: false, autocomplete: 'off' })
+  const use = (f: string) => f && f !== now.folder && set({ folder: f })
+  field.onchange = () => use(field.value)
+  field.onkeydown = e => { if (e.key === 'Enter') field.blur(); if (e.key === 'Escape') { e.preventDefault(); field.value = now.folder; field.blur() } }
+  const choose = button('Choose…', '', () => attempt(async () => { choose.disabled = true; try { const r = await post('/api/pick'); if (r.folder) await use(r.folder) } finally { choose.disabled = false } }))
+  choose.disabled = now.fixed
+  return part('folder', 'Files folder', now.fixed ? 'Given when the app was started, so it can\'t be changed here.' : 'Where your files are kept. It can be in iCloud Drive, Dropbox or a Git repository. Changing it moves nothing: files you\'ve already made stay where they are.',
+    el('div', { className: 'line' }, field, choose, iconButton('folder_open', finder, () => attempt(() => post('/api/manage', { do: 'reveal' })))))
+}
+
+function agents() {
+  const on = el('input', { type: 'checkbox', checked: now.agents, onchange: () => set({ agents: on.checked }) })
+  on.className = 'switch'
+  const address = `${location.origin}/mcp`
+  const copy = (title: string, text: string) => el('div', { className: 'copy' }, el('small', { textContent: title }), el('div', { className: 'line' }, el('code', { textContent: text }),
+    iconButton('content_copy', 'Copy', () => navigator.clipboard.writeText(text).then(() => toast('Copied'), () => toast('Select the text and copy it')))))
+  return part('agents', 'Agents', now.agentAt ? `Last used ${ago(now.agentAt)}.` : 'No agent has connected since the app was started.',
+    row('Let agents on this computer make and edit files', on),
+    ...(now.agents ? [copy('Claude Code: paste this in a terminal', `claude mcp add --transport http --scope user media-stitch-web ${address}`), copy('Cursor, VS Code and others: add this as an HTTP MCP server', address)] : []))
+}
+
+function newFiles() {
+  const names: Record<string, string> = { '9:16': '9:16 story or reel', '4:5': '4:5 post', '1:1': '1:1 square', '16:9': '16:9 wide' }
+  const shape = el('select', { onchange: () => set({ preset: shape.value }) }, ...Object.keys(PRESETS).map(p => new Option(names[p] ?? p, p)))
+  shape.value = now.preset
+  const length = el('input', { type: 'number', min: '1', max: '300', step: 'any', value: String(now.duration), onchange: () => set({ duration: Number(length.value) || now.duration }) })
+  return part('new', 'New files', '', row('Shape', shape), row('Length in seconds', length))
+}
+
+function fontList(fonts: Font[]) {
+  const list = el('div', { className: 'list' }, ...fonts.map(f => {
+    const name = el('span', {}, el('b', { textContent: f.family }))
+    name.style.fontFamily = `"${f.family}"`
+    return el('div', {}, name, iconButton('delete', `Move to ${bin}`, () => attempt(async () => { await post('/api/manage', { do: 'trashFont', font: f.file }); await loadFonts(); await draw(); toast(`Moved ${f.family} to the ${bin}`) })))
+  }))
+  return part('fonts', 'Fonts', 'Inter and Space Grotesk are built in. Add .ttf or .otf files here, or drop them on the window.', ...(fonts.length ? [list] : []), button('Add fonts…', 'upload_file', () => $('pickfont').click()))
+}

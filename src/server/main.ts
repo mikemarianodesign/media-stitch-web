@@ -1,39 +1,43 @@
 // Usage: npm start -- [workspace folder]
 
-import { spawn } from 'node:child_process'
 import { createReadStream } from 'node:fs'
 import { mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import { homedir, tmpdir } from 'node:os'
+import { tmpdir } from 'node:os'
 import { basename, extname, join, resolve, sep } from 'node:path'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { applyEdits, board } from '../core/edits.ts'
+import { openAddress, pickFolder, reveal } from './desktop.ts'
 import { refusal } from './guard.ts'
 import { Page } from './page.ts'
+import { Settings, typedFolder } from './settings.ts'
 import { Store } from './store.ts'
-import { place, tools } from './tools.ts'
+import { notExporting, place, tools } from './tools.ts'
 
 const port = Number(process.env.PORT ?? 47614)
 const address = `http://localhost:${port}`
 const here = join(import.meta.dirname, '../..')
-const store = new Store(resolve(process.argv[2] ?? join(homedir(), 'Media Stitch Web')))
+const settings = await new Settings().load()
+/** A folder given on the command line is for this run only. */
+const given = process.argv[2] ? resolve(process.argv[2]) : null
+const store = new Store(given ?? settings.now.folder)
 const page = new Page(store, address)
 
-const last = (await store.list())[0]
+const last = (await store.list().catch(e => { console.error(`Cannot use ${store.root}: ${e.message}`); return [] }))[0]
 if (last) await store.open(last.name).catch(e => console.error(`Could not open ${last.name}: ${e.message}`))
 
 // MARK: fonts. Bundled ones, plus any .ttf or .otf in <workspace>/fonts, named by file: "My Font.ttf".
 
 const WEIGHTS = ['400Regular', '500Medium', '700Bold', '800ExtraBold', '900Black']
 async function fonts() {
-  const out: { family: string; weight: number; path: string }[] = []
+  const out: { family: string; weight: number; path: string; file?: string }[] = []
   for (const [family, pkg, prefix] of [['Inter', 'inter', 'Inter'], ['Space Grotesk', 'space-grotesk', 'SpaceGrotesk']] as const)
     for (const w of WEIGHTS) {
       const path = join(here, 'node_modules/@expo-google-fonts', pkg, w, `${prefix}_${w}.ttf`)
       if (await stat(path).catch(() => null)) out.push({ family, weight: parseInt(w), path })
     }
   for (const f of await readdir(join(store.root, 'fonts')).catch(() => []))
-    if (/\.(ttf|otf)$/i.test(f)) out.push({ family: basename(f, extname(f)), weight: 400, path: join(store.root, 'fonts', f) })
+    if (/\.(ttf|otf)$/i.test(f)) out.push({ family: basename(f, extname(f)), weight: 400, path: join(store.root, 'fonts', f), file: f })
   return out
 }
 
@@ -72,6 +76,34 @@ async function body(req: IncomingMessage, limit = 2 ** 30) {
   return Buffer.concat(parts)
 }
 
+// MARK: files and settings
+
+async function manage(m: any): Promise<object | void> {
+  const { name } = m
+  if (['rename', 'trash'].includes(m.do)) notExporting(page, name)
+  if (m.do === 'rename') { const to = await store.rename(name, m.to); page.show(); return { name: to } }
+  if (m.do === 'duplicate') return { name: await store.duplicate(name) }
+  if (m.do === 'trash') { await store.trash(name); page.show(); return }
+  if (m.do === 'cleanUp') return store.cleanUp(name)
+  if (m.do === 'thumbnail') { await store.read(name); return writeFile(join(store.dir(name), 'thumbnail.jpg'), Buffer.from(m.data, 'base64')) }
+  if (m.do === 'reveal') return reveal(m.export ? store.exportPath(name, m.export) : name ? store.dir(name) : store.root)
+  if (m.do === 'trashExport') return store.trashExport(name, m.export)
+  if (m.do === 'trashFont') return store.trashFont(m.font)
+  throw new Error('Unknown request')
+}
+
+let agentAt = 0
+const shown = () => ({ ...settings.now, folder: store.root, fixed: !!given, agentAt })
+async function change(m: any) {
+  if (typeof m.folder === 'string') {
+    if (given) throw new Error('The folder was given when the app was started')
+    notExporting(page)
+    m.folder = typedFolder(m.folder)
+    if (m.folder !== store.root) { await store.use(m.folder); page.show() }
+  }
+  await settings.set(m)
+}
+
 const json = async (req: IncomingMessage) => JSON.parse((await body(req)).toString())
 
 async function handle(req: IncomingMessage, res: ServerResponse) {
@@ -82,15 +114,17 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 
   if (path === '/mcp') {
     if (!post) return sendJSON(res, 405, { error: 'POST only' })
+    if (!settings.now.agents) return sendJSON(res, 403, { error: 'Agents are turned off in Media Stitch Web, under Settings' })
+    agentAt = Date.now()
     // Stateless: the files are the state.
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
-    const mcp = tools(store, page)
+    const mcp = tools(store, page, settings)
     res.on('close', () => { transport.close(); mcp.close() })
     await mcp.connect(transport as any)
     return transport.handleRequest(req, res)
   }
   if (path === '/api/events') return page.join(res)
-  if (path === '/api/fonts') return sendJSON(res, 200, (await fonts()).map((f, i) => ({ family: f.family, weight: f.weight, url: `/fonts/${i}` })))
+  if (path === '/api/fonts' && !post) return sendJSON(res, 200, (await fonts()).map((f, i) => ({ family: f.family, weight: f.weight, file: f.file, url: `/fonts/${i}` })))
   if ((path === '/api/undo' || path === '/api/redo') && post) {
     const redo = path === '/api/redo'
     if (await (redo ? store.redo() : store.undo())) page.show(redo ? 'Redone' : 'Undone')
@@ -104,14 +138,20 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     return sendJSON(res, 200, { rev: store.rev, outcomes: r.outcomes })
   }
   if (path === '/api/files') return sendJSON(res, 200, await store.list())
+  const q = new URL(req.url!, address).searchParams
+  if (path === '/api/browse') return sendJSON(res, 200, { folder: store.root, open: store.project, files: await store.details() })
+  if (path === '/api/doc') return sendJSON(res, 200, await store.read(q.get('name') ?? ''))
+  if (path === '/api/manage' && post) return sendJSON(res, 200, await manage(await json(req)) ?? {})
+  if (path === '/api/settings') { if (post) await change(await json(req)); return sendJSON(res, 200, shown()) }
+  if (path === '/api/pick' && post) return sendJSON(res, 200, { folder: await pickFolder() })
+  if (path === '/api/fonts' && post) { await store.addFont(basename(q.get('name') ?? ''), await body(req, 2 ** 26)); return sendJSON(res, 200, {}) }
   if ((path === '/api/open' || path === '/api/new') && post) {
     const { name, preset } = await json(req)
-    await (path === '/api/new' ? store.create(name, preset) : store.open(name))
+    await (path === '/api/new' ? store.create(name, preset ?? settings.now.preset, settings.now.duration) : store.open(name))
     page.show()
     return sendJSON(res, 200, {})
   }
   if (path === '/api/import' && post) {
-    const q = new URL(req.url!, address).searchParams
     const dir = await mkdtemp(join(tmpdir(), 'media-stitch-'))
     try {
       const file = join(dir, basename(q.get('name') ?? 'file'))
@@ -135,6 +175,11 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     const dir = join(store.dir(project), 'media')
     return sendFile(req, res, join(dir, file), dir)
   }
+  if (path.startsWith('/thumbnails/')) return sendFile(req, res, join(store.dir(path.slice(12)), 'thumbnail.jpg'))
+  if (path.startsWith('/exports/')) {
+    const [, , project = '', file = ''] = path.split('/')
+    return sendFile(req, res, store.exportPath(project, file))
+  }
   const dist = join(here, 'dist')
   return sendFile(req, res, join(dist, path === '/' ? 'index.html' : path), dist)
 }
@@ -148,7 +193,5 @@ server.on('error', (e: NodeJS.ErrnoException) => {
 })
 server.listen(port, '127.0.0.1', () => {
   console.log(`Media Stitch Web   ${address}\nFiles              ${store.root}\nConnect an agent   claude mcp add --transport http media-stitch-web ${address}/mcp`)
-  if (process.env.NO_OPEN) return
-  const [cmd, ...args] = process.platform === 'darwin' ? ['open', address] : process.platform === 'win32' ? ['cmd', '/c', 'start', address] : ['xdg-open', address]
-  spawn(cmd!, args, { stdio: 'ignore' }).on('error', () => {})
+  if (!process.env.NO_OPEN) openAddress(address)
 })

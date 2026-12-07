@@ -2,7 +2,7 @@ export const instructions = `Media Stitch Web makes animated social posts and sh
 
 To make a reel, ad or launch video, FIRST call guide with topic reel. After every export, call critique and guide with topic critique.
 
-The loop: new_file or open_file, then import_media and apply_edits, then get_screenshot at the moments that matter, fix, export, and judge the export. A screenshot is the exported frame exactly. Pass several times at once and look for: can it be read at phone size, is anything clipped, does each beat show something new. Screenshots and export need the browser tab open.
+The loop: new_file or open_file (duplicate_file before reworking something they like), then import_media and apply_edits, then get_screenshot at the moments that matter, fix, export, and judge the export. A screenshot is the exported frame exactly. Pass several times at once and look for: can it be read at phone size, is anything clipped, does each beat show something new. Screenshots and export need the browser tab open.
 
 Geometry: points, top-left origin. frame is [x, y, width, height]. The first layer is at the bottom; a new one lands on top unless you say under: <layer>. anchor [x, y] in fractions is the pivot for scale and rotation. Text wraps in its frame's width and sits at the middle of its height; make the box tall enough.
 

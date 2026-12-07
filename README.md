@@ -8,6 +8,7 @@
   <a href="#get-started">Get started</a> ·
   <a href="#what-to-ask-for">What to ask for</a> ·
   <a href="#edit-it-yourself">Edit it yourself</a> ·
+  <a href="#your-files">Your files</a> ·
   <a href="#questions">Questions</a>
 </p>
 
@@ -151,6 +152,8 @@ That last one works on any short video you have, even if it was made somewhere e
 | ⌘] and ⌘[ | Forward, backward |
 | ⌘\ | Hide or show the layers |
 | ⌘Z, ⇧⌘Z | Undo, redo |
+| ⌘O | All files |
+| ⌘, | Settings |
 
 On Windows and Linux, use Ctrl for ⌘ and Shift for ⇧.
 
@@ -167,6 +170,16 @@ On Windows and Linux, use Ctrl for ⌘ and Shift for ⇧.
 
 </details>
 
+## Your files
+
+![The Files screen, with a picture of each file](docs/files.jpg)
+
+Press the grid button at the top left, or ⌘O. Click a file to open it. Its **⋮** menu has the rest: rename, duplicate, show in Finder, exports, and delete, which moves it to the Trash so you can get it back.
+
+Files are saved as you work, in `Media Stitch Web` in your home folder. **They aren't backed up or shared** unless you put them somewhere that is: the gear button opens **Settings**, where you can pick a folder in iCloud Drive, Dropbox or a Git repository.
+
+Settings also has the default shape for new files, your fonts, and a switch to keep agents out.
+
 ## Questions
 
 **Does it cost anything?** The app is free. Your AI agent may have its own cost.
@@ -175,20 +188,20 @@ On Windows and Linux, use Ctrl for ⌘ and Shift for ⇧.
 
 **Can I use it without an agent?** Yes. Everything in [Edit it yourself](#edit-it-yourself) works on its own.
 
-**How do I use my own font?** Put the `.ttf` or `.otf` file in `Media Stitch Web/fonts` in your home folder, and reload the page.
+**How do I use my own font?** Drop the `.ttf` or `.otf` file on the window.
 
 **Can I change the style of what it makes?** Yes. The guide it follows is plain text in [`src/server/guide`](src/server/guide).
 
-**Can I keep my videos somewhere else?** Start it with a folder: `npm start -- ~/Documents/Videos`.
+**Can I keep my videos somewhere else?** Yes, in Settings. Or for one run, start it with a folder: `npm start -- ~/Documents/Videos`.
 
-**Is it safe to leave running?** Only your own computer can reach it, and it refuses requests from other web pages. It doesn't ask before letting an agent on your computer connect.
+**Is it safe to leave running?** Only your own computer can reach it, and it refuses requests from other web pages. It doesn't ask before letting an agent on your computer connect, but you can turn agents off in Settings.
 
 ### If something's not working
 
 | Problem | Try |
 |---|---|
 | "Open http://localhost:47614 in Chrome first" | The browser tab was closed. Open that address again. |
-| The agent can't connect | Check that `npm start` is still running. In Claude Code, type `/mcp` to reconnect. |
+| The agent can't connect | Check that `npm start` is still running, and that agents are on in Settings. In Claude Code, type `/mcp` to reconnect. |
 | "Port 47614 is taken" | It's probably already running. Look for the tab. |
 | "This browser cannot encode video" | Use Chrome or Edge. |
 

@@ -14,18 +14,27 @@ import { fitBoard, place, startView, view, spaceDown, startSpace, zoomKey } from
 import { startPanes } from './panes.ts'
 import { app, arrived, board, change, changed, commit, doc, now, onChange, post, select, selected } from './state.ts'
 import { startTimeline, timeline } from './timeline.ts'
+import { addFonts, isFont, showSettings, startSettings, type Font } from './settings.ts'
+import { filesChanged, showFiles, startFiles } from './files.ts'
+import { $, toast, topmost } from './ui.ts'
 
-const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 const ck: CanvasKit = await CanvasKitInit({ locateFile: () => wasm })
 const renderer = new Renderer(ck)
 const media = new Media(renderer)
-await Promise.all(((await (await fetch('/api/fonts')).json()) as { family: string; weight: number; url: string }[]).map(async f => {
-  const data = await (await fetch(f.url)).arrayBuffer()
-  // Twice: for the canvas, and for the box you type into.
-  document.fonts.add(await new FontFace(f.family, data.slice(0), { weight: String(f.weight) }).load())
-  renderer.addFont(f.family, data)
-}))
-setFonts([...renderer.families].sort())
+const held = new Set<string>()
+async function loadFonts(): Promise<Font[]> {
+  const list: Font[] = await (await fetch('/api/fonts')).json()
+  await Promise.all(list.filter(f => !held.has(f.family + f.weight)).map(async f => {
+    held.add(f.family + f.weight)
+    const data = await (await fetch(f.url)).arrayBuffer()
+    // Twice: for the canvas, and for the box you type into.
+    document.fonts.add(await new FontFace(f.family, data.slice(0), { weight: String(f.weight) }).load())
+    renderer.addFont(f.family, data)
+  }))
+  setFonts([...new Set(list.map(f => f.family))].sort())
+  return list
+}
+await loadFonts()
 
 let frames = new Map<string, HTMLCanvasElement | OffscreenCanvas>()
 
@@ -202,20 +211,17 @@ async function files() {
 }
 $('files').onpointerdown = files
 $('files').onchange = e => post('/api/open', { name: (e.target as HTMLSelectElement).value }).catch(e => toast(e.message)).finally(() => $('files').blur())
-$('new').onclick = () => { $('newfile').querySelector('form')!.reset(); $<HTMLDialogElement>('newfile').showModal() }
+for (const b of document.querySelectorAll<HTMLElement>('[data-new]')) b.onclick = async () => {
+  const form = $('newfile').querySelector('form')!
+  form.reset()
+  ;(form.elements.namedItem('preset') as HTMLSelectElement).value = (await (await fetch('/api/settings')).json()).preset
+  $<HTMLDialogElement>('newfile').showModal()
+}
 $('newfile').addEventListener('close', () => {
   const d = $<HTMLDialogElement>('newfile'), f = new FormData(d.querySelector('form')!)
   if (d.returnValue === 'ok') post('/api/new', Object.fromEntries(f)).catch(e => toast(e.message))
   d.returnValue = ''
 })
-
-let toastTimer = 0
-function toast(text: string, stay = false) {
-  const el = $('toast')
-  el.textContent = text; el.hidden = false
-  clearTimeout(toastTimer)
-  if (!stay) toastTimer = window.setTimeout(() => { el.hidden = true }, 4000)
-}
 
 // MARK: making and changing
 
@@ -235,7 +241,7 @@ function ink(b: Board): string {
   const n = (i: number) => parseInt(c.length <= 4 ? c[i]! + c[i]! : c.slice(i * 2, i * 2 + 2), 16)
   return n(0) * 0.299 + n(1) * 0.587 + n(2) * 0.114 < 140 ? '#FFFFFF' : '#000000'
 }
-async function bring(list: FileList, at?: [number, number]) {
+async function bring(list: File[], at?: [number, number]) {
   const b = board(); if (!b) return toast('Make a file first')
   for (const f of list) {
     toast(`Adding ${f.name}…`, true)
@@ -250,10 +256,10 @@ async function bring(list: FileList, at?: [number, number]) {
 }
 for (const el of document.querySelectorAll<HTMLElement>('[data-add]')) el.onclick = () => add(el.dataset.add!)
 $('media').onclick = () => $('pick').click()
-$('pick').onchange = () => { const p = $<HTMLInputElement>('pick'); if (p.files?.length) bring(p.files).finally(() => { p.value = '' }) }
-addEventListener('dragover', e => { e.preventDefault(); $('stage').classList.add('drop') })
+$('pick').onchange = () => { const p = $<HTMLInputElement>('pick'); if (p.files?.length) bring([...p.files]).finally(() => { p.value = '' }) }
+addEventListener('dragover', e => { e.preventDefault(); if (!topmost()) $('stage').classList.add('drop') })
 addEventListener('dragleave', e => { if (!e.relatedTarget) $('stage').classList.remove('drop') })
-addEventListener('drop', e => { e.preventDefault(); $('stage').classList.remove('drop'); if (e.dataTransfer?.files.length) bring(e.dataTransfer.files, $('stage').contains(e.target as Node) ? point(e) : undefined) })
+addEventListener('drop', e => { e.preventDefault(); $('stage').classList.remove('drop'); const dropped = [...e.dataTransfer?.files ?? []], fonts = dropped.filter(isFont); if (fonts.length) addFonts(fonts); const rest = dropped.filter(f => !isFont(f)); if (rest.length && !topmost()) bring(rest, $('stage').contains(e.target as Node) ? point(e) : undefined) })
 
 actions.duplicate = async () => {
   const ids = await commit(selected().map(l => ({ op: 'duplicate', layer: l.id })))
@@ -298,9 +304,6 @@ $('export').onclick = async () => {
   const j = await post('/api/export', { board: b.id }).catch(e => ({ error: e.message }))
   toast(j.error ?? `Saved ${j.path}`)
 }
-const command = `claude mcp add --transport http media-stitch-web ${location.origin}/mcp`
-$('connect').title = `Copies: ${command}`
-$('connect').onclick = () => navigator.clipboard.writeText(command).then(() => toast('Copied. Paste it in a terminal to connect Claude Code.'), () => toast(command, true))
 
 startSpace(() => app.playing ? pause() : play())
 addEventListener('keydown', e => {
@@ -311,6 +314,8 @@ addEventListener('keydown', e => {
   const run = (f: () => void) => { e.preventDefault(); f() }
   const arrow = ({ arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] } as Record<string, [number, number]>)[key]
   if (mod && key === 'z') return run(() => post(e.shiftKey ? '/api/redo' : '/api/undo'))
+  if (mod && key === 'o') return run(showFiles)
+  if (mod && key === ',') return run(() => showSettings())
   if (mod && key === 'd') return run(actions.duplicate)
   if (mod && key === 'a') return run(() => select((board()?.layers ?? []).filter(l => !l.locked).map(l => l.id)))
   if (mod && (key === ']' || key === '[')) return run(() => { commit(selected().map(l => ({ op: 'order', layer: l.id, to: key === ']' ? 'forward' : 'backward' }))) })
@@ -350,6 +355,19 @@ ruler.onpointermove = e => { if (ruler.hasPointerCapture(e.pointerId)) scrub(e) 
 
 /** Jobs run one at a time: they share a canvas. */
 let queue: Promise<unknown> = Promise.resolve()
+/** A file's first board, a little way in. Any file's, so with its own media. */
+function thumbnail(name: string): Promise<string> {
+  const p = queue.then(async () => {
+    const d: Doc = await (await fetch(`/api/doc?${new URLSearchParams({ name })}`)).json()
+    const own = new Media(renderer), b = d.boards[0]!
+    own.open(name)
+    try { return (await screenshot(renderer, own, b, [b.duration * 0.3], Math.round(360 * Math.min(1, b.width / b.height)))).images[0]! } finally { own.open('') }
+  })
+  queue = p.catch(() => {})
+  return p
+}
+startFiles(thumbnail, showSettings)
+startSettings(loadFonts)
 async function job(m: any) {
   try {
     if (m.kind === 'critique') {
@@ -385,10 +403,11 @@ events.onmessage = e => {
       document.title = m.project || 'Media Stitch Web'
       files()
     }
-    $('empty').hidden = !!m.doc
+    document.body.classList.toggle('nofile', !m.doc)
     arrived(m.doc, m.rev, m.tag)
     app.time = Math.min(app.time, board()?.duration ?? 0)
     settle()
+    filesChanged(opened)
     if (m.note) toast(m.note)
   } else if (m.type === 'job') {
     queue = queue.then(() => job(m))

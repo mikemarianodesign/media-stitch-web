@@ -8,8 +8,9 @@
 <body>
   <header>
     <button id="panel" class="plain" data-icon="left_panel_close" title="Hide layers (⌘\)"></button>
-    <span class="file" data-icon="folder_open"><select id="files" aria-label="File"></select></span>
-    <button id="new" class="plain" data-icon="note_add" title="New file"></button>
+    <button id="browse" class="plain" data-icon="grid_view" title="All files (⌘O)"></button>
+    <span class="file"><select id="files" aria-label="File"></select></span>
+    <button data-new class="plain" data-icon="note_add" title="New file"></button>
     <span class="rule"></span>
     <nav id="boards"></nav>
     <span class="grow"></span>
@@ -20,7 +21,8 @@
     <select id="zoom" aria-label="Zoom"><option value="" hidden></option><option value="fit">Fit board (⇧1)</option><option value="selection">Fit selection (⇧2)</option><option value="0.25">25%</option><option value="0.5">50%</option><option value="1">100% (⌘0)</option><option value="2">200%</option><option value="4">400%</option></select>
     <button id="zoomin" class="plain" data-icon="zoom_in" title="Zoom in (⌘+)"></button>
     <span class="rule"></span>
-    <button id="connect" data-icon="smart_toy">Connect agent</button>
+    <button class="plain" data-settings="" data-icon="settings" title="Settings (⌘,)"></button>
+    <button data-settings="agents" data-icon="smart_toy" title="How to connect your agent">Connect agent</button>
     <button id="export" class="primary" data-icon="download" title="Export this board as an MP4">Export</button>
   </header>
   <aside id="layers">
@@ -33,7 +35,6 @@
     <canvas id="canvas"></canvas>
     <svg id="overlay"></svg>
     <div id="editor" hidden><div id="words" contenteditable="plaintext-only" spellcheck="false"></div></div>
-    <p id="empty" hidden>No file yet. Press <b>New file</b>, or ask your agent to make something.</p>
     <p id="toast" hidden></p>
     <div id="tools" role="toolbar" aria-label="Add">
       <button class="plain" data-add="text" data-icon="title" title="Text (T)"></button>
@@ -56,12 +57,28 @@
   <div class="grip" data-pane="right" role="separator" aria-orientation="vertical" aria-label="Resize properties" tabindex="0"></div>
   <div class="grip" data-pane="bottom" role="separator" aria-orientation="horizontal" aria-label="Resize timeline" tabindex="0"></div>
   <div class="grip" data-pane="name" role="separator" aria-orientation="vertical" aria-label="Resize layer names" tabindex="0"></div>
+  <dialog id="browser" aria-labelledby="browsetitle">
+    <header>
+      <h1 id="browsetitle" tabindex="-1">Files</h1>
+      <span class="grow"></span>
+      <div class="box find" data-icon="search"><input id="findfile" placeholder="Find" aria-label="Find a file" autocomplete="off" spellcheck="false"></div>
+      <button class="plain" data-settings="" data-icon="settings" title="Settings"></button>
+      <button data-new class="primary" data-icon="add">New file</button>
+      <button id="closefiles" class="plain" data-icon="close" title="Back to the editor (Esc)"></button>
+    </header>
+    <div id="filegrid"></div>
+  </dialog>
+  <dialog id="settings" tabindex="-1" aria-labelledby="settingstitle">
+    <h2><span id="settingstitle">Settings</span><button id="closesettings" class="plain" data-icon="close" title="Close (Esc)"></button></h2>
+    <div id="settingsbody"></div>
+  </dialog>
   <dialog id="newfile"><form method="dialog">
     <h2>New file</h2>
     <label><span>Name</span><input name="name" required autocomplete="off"></label>
     <label><span>Size</span><select name="preset"><option value="9:16">9:16 story or reel</option><option value="4:5">4:5 post</option><option value="1:1">1:1 square</option><option value="16:9">16:9 wide</option></select></label>
     <menu><button value="" formnovalidate>Cancel</button><button value="ok" class="primary">Create</button></menu>
   </form></dialog>
+  <input id="pickfont" type="file" multiple hidden accept=".ttf,.otf">
   <input id="pick" type="file" multiple hidden accept="image/*,video/*,audio/*">
   <script type="module" src="/src/web/main.ts"></script>
 </body>

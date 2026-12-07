@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { applyEdits, board, describe, insert, setProps } from '../core/edits.ts'
 import { newLayer, type Doc } from '../core/model.ts'
 import type { Page } from './page.ts'
+import type { Settings } from './settings.ts'
 import type { Store } from './store.ts'
 import { TOPICS, guide, type Topic } from './guide.ts'
 import { instructions } from './instructions.ts'
@@ -31,7 +32,11 @@ export async function place(store: Store, page: Page, path: string, a: any) {
   return { l, m }
 }
 
-export function tools(store: Store, page: Page): McpServer {
+export function notExporting(page: Page, name?: string) {
+  if (name ? page.exporting.includes(name) : page.exporting.length) throw new Error('Wait for the export to finish')
+}
+
+export function tools(store: Store, page: Page, settings: Settings): McpServer {
   const mcp = new McpServer({ name: 'media-stitch-web', version: '0.0.1' }, { instructions })
 
   const tool = (name: string, description: string, inputSchema: any, run: (a: any) => Promise<any[]>) =>
@@ -49,7 +54,7 @@ export function tools(store: Store, page: Page): McpServer {
     [text({ workspace: store.root, open: store.project, files: await store.list() })])
 
   tool('new_file', 'Make a file and open it.', { name: z.string(), preset: z.enum(['9:16', '4:5', '1:1', '16:9']).optional() }, async a => {
-    await store.create(a.name, a.preset)
+    await store.create(a.name, a.preset ?? settings.now.preset, settings.now.duration)
     page.show()
     return [text(describe(doc()))]
   })
@@ -58,6 +63,20 @@ export function tools(store: Store, page: Page): McpServer {
     await store.open(a.name)
     page.show()
     return [text(describe(doc()))]
+  })
+
+  tool('duplicate_file', 'Copy a file and open the copy, to try something without touching the original. Its exports are not copied.', { name: z.string(), as: z.string().optional().describe('The name of the copy, such as "Launch v2".') }, async a => {
+    const as = await store.duplicate(a.name, a.as)
+    await store.open(as)
+    page.show()
+    return [text(describe(doc()))]
+  })
+
+  tool('rename_file', 'Rename a file.', { name: z.string(), to: z.string() }, async a => {
+    notExporting(page, a.name)
+    const to = await store.rename(a.name, a.to)
+    page.show()
+    return [text(`Renamed to ${to}`)]
   })
 
   tool('get_document', 'The open file: boards, layers and keyframes, in the same words the edits take. Values at their default are left out.', {}, async () => [text(describe(doc()))])

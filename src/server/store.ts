@@ -1,10 +1,11 @@
 // Files on disk: <workspace>/<project>/project.json, media/ and exports/.
 
-import { copyFile, mkdir, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises'
+import { constants, copyFile, cp, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { basename, extname, join } from 'node:path'
 import { imageSizeFromFile } from 'image-size/fromFile'
 import { ALL_FORMATS, FilePathSource, Input } from 'mediabunny'
+import moveToTrash from 'trash'
 import { decode, newDoc, type Doc } from '../core/model.ts'
 
 const KINDS: Record<string, 'image' | 'video' | 'audio'> = {
@@ -14,21 +15,36 @@ const KINDS: Record<string, 'image' | 'video' | 'audio'> = {
 }
 
 export class Store {
-  readonly root: string
-  project: string | null = null
+  root: string
+  /** The open file. A save holds on to this, so it follows a rename and stops at a delete. */
+  private file: { name: string; gone?: boolean } | null = null
   doc: Doc | null = null
   private history: Doc[] = []
   private future: Doc[] = []
   /** Grows with every change, across restarts, so the page knows which of its edits have landed. */
   rev = Date.now()
-  private saving: Promise<void> = Promise.resolve()
+  private saving: Promise<unknown> = Promise.resolve()
+  private bin: (path: string) => Promise<void>
 
-  constructor(root: string) { this.root = root }
+  constructor(root: string, bin = (path: string) => moveToTrash(path, { glob: false })) { this.root = root; this.bin = bin }
+
+  get project(): string | null { return this.file?.name ?? null }
 
   dir(project: string) {
     // A name is user input on its way to a path.
     if (!/^[^/\\\0]+$/.test(project) || project.startsWith('.')) throw new Error('That is not a usable file name')
     return join(this.root, project)
+  }
+
+  /** A name being given to a file, which other computers have to be able to hold too. */
+  private async free(name: string, from?: string): Promise<string> {
+    name = name.trim()
+    const dir = this.dir(name)
+    if (/[<>:"|?*\x00-\x1f]|\.$/.test(name) || name.length > 100 || name.toLowerCase() === 'fonts') throw new Error('That is not a usable file name')
+    const there = await stat(dir).catch(() => null)
+    // "my ad" to "My Ad" finds itself on most computers.
+    if (there && !(from && there.ino === (await stat(this.dir(from))).ino)) throw new Error(`"${name}" already exists`)
+    return name
   }
 
   async list() {
@@ -42,21 +58,48 @@ export class Store {
     return out.sort((a, b) => b.modified.localeCompare(a.modified))
   }
 
-  async create(name: string, preset?: string) {
-    const dir = this.dir(name)
-    if (await stat(dir).catch(() => null)) throw new Error(`"${name}" already exists`)
-    await mkdir(join(dir, 'media'), { recursive: true })
+  // MARK: opening
+
+  async create(name: string, preset?: string, duration?: number) {
+    name = await this.free(name)
+    await mkdir(join(this.dir(name), 'media'), { recursive: true })
     await this.saving
-    this.project = name; this.doc = newDoc(name, preset); this.history = []; this.future = []; this.rev++
+    this.hold(name, newDoc(name, preset, duration))
     await this.save()
   }
 
   async open(name: string) {
-    const doc = decode(JSON.parse(await readFile(join(this.dir(name), 'project.json'), 'utf8').catch(() => { throw new Error(`No file called "${name}"`) })))
+    const doc = await this.read(name)
     await this.saving
-    doc.name = name
-    this.project = name; this.doc = doc; this.history = []; this.future = []; this.rev++
+    this.hold(name, doc)
   }
+
+  async read(name: string): Promise<Doc> {
+    const doc = decode(JSON.parse(await readFile(join(this.dir(name), 'project.json'), 'utf8').catch(() => { throw new Error(`No file called "${name}"`) })))
+    doc.name = name
+    return doc
+  }
+
+  private hold(name: string | null, doc: Doc | null) {
+    this.file = name === null ? null : { name }
+    this.doc = doc; this.history = []; this.future = []; this.rev++
+  }
+
+  /** Keep files somewhere else from now on. What is here stays here. */
+  async use(root: string) {
+    if (await stat(join(root, 'project.json')).catch(() => null)) throw new Error('That is a file. Pick the folder it is in.')
+    await mkdir(root, { recursive: true }).catch(() => { throw new Error(`Cannot make ${root}`) })
+    const test = join(root, '.media-stitch-web')
+    await writeFile(test, '').catch(() => { throw new Error(`Cannot save in ${root}`) })
+    await rm(test)
+    await this.saving
+    this.hold(null, null)
+    this.root = root
+    const last = (await this.list())[0]
+    if (last) await this.open(last.name).catch(() => {})
+  }
+
+  // MARK: changing
 
   /** One call is one undo step. */
   async change(doc: Doc) {
@@ -80,12 +123,110 @@ export class Store {
     await this.save()
   }
 
-  private save() {
-    const path = join(this.dir(this.project!), 'project.json'), text = JSON.stringify(this.doc, null, 2) + '\n'
-    // In order, and never half written: a crash leaves the old file or the new one.
-    this.saving = this.saving.catch(() => {}).then(async () => { await writeFile(path + '.tmp', text); await rename(path + '.tmp', path) })
-    return this.saving
+  /** One thing at a time, in order, whether or not the one before worked. */
+  private turn<T>(f: () => Promise<T>): Promise<T> {
+    const p = this.saving.then(f)
+    this.saving = p.catch(() => {})
+    return p
   }
+  private save() {
+    const file = this.file!, text = JSON.stringify(this.doc, null, 2) + '\n'
+    return this.turn(async () => {
+      if (file.gone) return
+      const path = join(this.dir(file.name), 'project.json')
+      // Never half written: a crash leaves the old file or the new one.
+      await writeFile(path + '.tmp', text); await rename(path + '.tmp', path)
+    })
+  }
+
+  // MARK: looking after files
+
+  /** Everything the Files screen shows. */
+  async details() {
+    const trouble = { width: 0, height: 0, duration: 0, unused: 0 }
+    return Promise.all((await this.list()).map(async f => {
+      const dir = this.dir(f.name), thumb = await stat(join(dir, 'thumbnail.jpg')).catch(() => null)
+      const b = await this.read(f.name).then(d => d.boards[0]!).catch(() => null)
+      const parts = ['', 'media', 'exports'], found = await Promise.all(parts.map(p => inside(join(dir, p))))
+      return {
+        ...f, ...(b ? { width: b.width, height: b.height, duration: b.duration, unused: total(await this.unused(f.name)) } : trouble),
+        size: found.reduce((s, p) => s + total(p), 0),
+        exports: found[2]!.filter(e => e.name.endsWith('.mp4')).map(e => ({ name: e.name, size: e.size, modified: new Date(e.at).toISOString() })).sort((a, b) => b.modified.localeCompare(a.modified)),
+        thumbnail: thumb && thumb.mtime.toISOString() >= f.modified ? thumb.mtimeMs : null,
+      }
+    }))
+  }
+
+  async rename(name: string, to: string) {
+    to = await this.free(to, name)
+    await this.turn(async () => {
+      await rename(this.dir(name), this.dir(to))
+      if (this.file?.name === name) { this.file.name = to; this.doc = { ...this.doc!, name: to }; this.rev++ }
+    })
+    return to
+  }
+
+  /** A copy, without the exports, which belong to the one that made them. */
+  async duplicate(name: string, as?: string): Promise<string> {
+    const from = this.dir(name)
+    await this.read(name)
+    if (as) as = await this.free(as)
+    for (let n = 1; !as; n++) as = await this.free(`${name} copy${n > 1 ? ` ${n}` : ''}`).catch(e => { if (/exists/.test(e.message)) return undefined; throw e })
+    const to = this.dir(as)
+    await this.turn(() => cp(from, to, { recursive: true, mode: constants.COPYFILE_FICLONE, filter: p => p !== join(from, 'exports') && !p.endsWith('.tmp') }))
+    return as
+  }
+
+  /** To the Trash, so it can be had back. */
+  async trash(name: string) {
+    const dir = this.dir(name)
+    await this.read(name)
+    const file = this.file?.name === name ? this.file : null
+    await this.turn(async () => {
+      await this.bin(dir)
+      if (file) file.gone = true
+    })
+    if (file && this.file === file) this.hold(null, null)
+  }
+
+  /** Media no layer uses. Undo can bring a layer back, so the open file's history counts too. */
+  private async unused(name: string): Promise<Entry[]> {
+    const docs = this.file?.name === name ? [this.doc!, ...this.history, ...this.future] : [await this.read(name)]
+    const used = new Set(docs.flatMap(d => d.boards).flatMap(b => b.layers).map(l => l.media))
+    // Something just copied in may not have its layer yet.
+    return (await inside(join(this.dir(name), 'media'))).filter(e => !used.has(e.name) && !e.name.startsWith('.') && Date.now() - e.born > 60_000)
+  }
+  async cleanUp(name: string): Promise<{ count: number; size: number }> {
+    const found = await this.unused(name)
+    for (const e of found) await this.bin(join(this.dir(name), 'media', e.name))
+    return { count: found.length, size: total(found) }
+  }
+
+  exportPath(project: string, file: string) {
+    if (!/^[^/\\\0]+\.mp4$/.test(file)) throw new Error('No such export')
+    return join(this.dir(project), 'exports', file)
+  }
+  async trashExport(project: string, file: string) {
+    const path = this.exportPath(project, file)
+    await stat(path)
+    await this.bin(path)
+  }
+
+  async addFont(name: string, data: Uint8Array) {
+    if (!/^[^/\\\0]+\.(ttf|otf)$/i.test(name) || name.startsWith('.')) throw new Error('A font is a .ttf or .otf file')
+    const start = Buffer.from(data.subarray(0, 4)).toString('latin1')
+    if (!['\x00\x01\x00\x00', 'OTTO', 'true'].includes(start)) throw new Error(`${name} is not a font this can use`)
+    await mkdir(join(this.root, 'fonts'), { recursive: true })
+    await writeFile(join(this.root, 'fonts', name), data)
+  }
+  async trashFont(name: string) {
+    if (!/^[^/\\\0]+\.(ttf|otf)$/i.test(name)) throw new Error('No such font')
+    const path = join(this.root, 'fonts', name)
+    await stat(path)
+    await this.bin(path)
+  }
+
+  // MARK: media
 
   /** Copied in, never referenced. The same bytes are stored once. */
   async importFile(path: string) {
@@ -104,8 +245,8 @@ export class Store {
   async lastExport(): Promise<string | null> {
     if (!this.project) return null
     const dir = join(this.dir(this.project), 'exports')
-    const found = await Promise.all((await readdir(dir).catch(() => [])).filter(f => f.endsWith('.mp4')).map(async f => ({ path: join(dir, f), at: (await stat(join(dir, f))).mtimeMs })))
-    return found.sort((a, b) => b.at - a.at)[0]?.path ?? null
+    const found = (await inside(dir)).filter(e => e.name.endsWith('.mp4')).sort((a, b) => b.at - a.at)
+    return found[0] ? join(dir, found[0].name) : null
   }
 
   async writeExport(project: string, name: string, data: Uint8Array) {
@@ -115,6 +256,18 @@ export class Store {
     await writeFile(path, data)
     return path
   }
+}
+
+interface Entry { name: string; size: number; at: number; born: number }
+const total = (es: Entry[]) => es.reduce((s, e) => s + e.size, 0)
+async function inside(dir: string): Promise<Entry[]> {
+  const es = await readdir(dir, { withFileTypes: true }).catch(() => [])
+  const out = await Promise.all(es.filter(e => e.isFile()).map(async e => {
+    const s = await stat(join(dir, e.name)).catch(() => null)
+    // ctime, since a copy keeps the date of what it was copied from.
+    return s && { name: e.name, size: s.size, at: s.mtimeMs, born: s.ctimeMs }
+  }))
+  return out.filter(e => !!e)
 }
 
 async function probe(path: string, kind: string): Promise<{ width: number; height: number; duration: number }> {

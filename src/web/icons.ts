@@ -41,9 +41,11 @@ document.addEventListener('pointerover', e => {
   over = el
   if (el.title) { el.dataset.tip = el.title; el.removeAttribute('title') }
   timer = window.setTimeout(() => {
-    if (!el.isConnected) return
+    if (!el.isConnected) return hide()
     // It may have been given a new one since.
     if (el.title) { el.dataset.tip = el.title; el.removeAttribute('title') }
+    // A modal covers everything outside it.
+    ;([...document.querySelectorAll('dialog[open]')].at(-1) ?? document.body).append(tip)
     tip.textContent = el.dataset.tip!
     tip.hidden = false
     const r = el.getBoundingClientRect(), t = tip.getBoundingClientRect()

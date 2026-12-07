@@ -10,6 +10,8 @@ export class Page {
   private tabs: ServerResponse[] = []
   private waiting = new Map<string, { tab: ServerResponse; ok: (v: any) => void; fail: (e: Error) => void }>()
   private jobs = new Map<string, Job>()
+  /** Files with an export under way, which has to be able to find its folder at the end. */
+  readonly exporting: string[] = []
   readonly watching = new Map<string, string>()
   private store: Store
   private address: string
@@ -69,10 +71,12 @@ export class Page {
 
   export(doc: Doc, project: string, board: Board, as?: string): string {
     const job: Job = { id: newID(), done: Promise.resolve() }
-    const name = as ?? (doc.boards.length > 1 ? `${doc.boards.indexOf(board) + 1} ${board.name}` : doc.name)
+    const name = as ?? (doc.boards.length > 1 ? `${doc.boards.indexOf(board) + 1} ${board.name}` : project)
     job.done = this.ask({ kind: 'export', doc, board: board.id }, 3600)
       .then(async data => { job.path = await this.store.writeExport(project, name, data) })
       .catch(e => { job.error = e.message })
+      .finally(() => { this.exporting.splice(this.exporting.indexOf(project), 1) })
+    this.exporting.push(project)
     this.jobs.set(job.id, job)
     return job.id
   }

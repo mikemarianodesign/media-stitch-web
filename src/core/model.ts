@@ -90,12 +90,12 @@ export const PRESETS: Record<string, [number, number]> = {
 
 export const newID = () => crypto.randomUUID().slice(0, 8)
 
-export function newBoard(preset = '9:16', name = 'Board 1'): Board {
+export function newBoard(preset = '9:16', name = 'Board 1', duration = 5): Board {
   const [width, height] = PRESETS[preset] ?? PRESETS['9:16']!
-  return { id: newID(), name, width, height, duration: 5, background: '#FFFFFF', layers: [] }
+  return { id: newID(), name, width, height, duration, background: '#FFFFFF', layers: [] }
 }
 
-export const newDoc = (name: string, preset?: string): Doc => ({ version: 1, name, boards: [newBoard(preset)] })
+export const newDoc = (name: string, preset?: string, duration?: number): Doc => ({ version: 1, name, boards: [newBoard(preset, undefined, duration)] })
 
 export function newLayer(type: LayerType, board: Board): Layer {
   return {
