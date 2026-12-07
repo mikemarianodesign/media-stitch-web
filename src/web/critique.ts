@@ -3,7 +3,10 @@
 import { ALL_FORMATS, Input, UrlSource, VideoSampleSink } from 'mediabunny'
 import { RATE, Watcher, findings, loudness, onsets } from '../core/critique.ts'
 
-export async function critique(address: string, hits: number[], progress: (f: number) => void) {
+/** A closer look at part of it: frames across from-to, and the frames around each of times. */
+export interface Look { from?: number; to?: number; times?: number[] }
+
+export async function critique(address: string, hits: number[], look: Look | null, progress: (f: number) => void) {
   const input = new Input({ formats: ALL_FORMATS, source: new UrlSource(new URL(address, location.href)) })
   try {
     const track = await input.getPrimaryVideoTrack()
@@ -11,24 +14,11 @@ export async function critique(address: string, hits: number[], progress: (f: nu
     const sink = new VideoSampleSink(track), begin = await track.getFirstTimestamp()
     const width = await track.getDisplayWidth(), height = await track.getDisplayHeight()
     const duration = await track.computeDuration() - begin
-    if (duration > 300) throw new Error('That is over five minutes; this is for short videos')
+    if (duration > 300 && !look) throw new Error('That is over five minutes; this is for short videos. Give from and to for part of it')
 
-    // Four times the size it is measured at: shrunk in one go, fine detail shimmers and hides the cuts.
-    const small = context(96 * 4, Math.max(2, Math.round(96 * height / width)) * 4)
-    const watcher = new Watcher(), total = Math.max(1, Math.round(duration * RATE))
-    let n = 0
-    for await (const f of sink.samplesAtTimestamps(Array.from({ length: total }, (_, i) => begin + (i + 0.5) / RATE))) {
-      if (f) {
-        f.draw(small, 0, 0, small.canvas.width, small.canvas.height)
-        f.close()
-        watcher.add(quarter(small.getImageData(0, 0, small.canvas.width, small.canvas.height)))
-      }
-      if (++n % 15 === 0) progress(n / total)
-    }
-    const picture = watcher.result()
-
-    const tall = height > width, every = Math.max(1, Math.ceil(duration / 40))
-    const times = Array.from({ length: Math.ceil(duration / every) }, (_, i) => i * every)
+    const tall = height > width, last = Math.max(0, duration - 1 / RATE), within = (t: number) => Math.max(0, Math.min(t, last))
+    /** As many frames, evenly from one moment to another; never the same one twice. */
+    const spread = (a: number, b: number, most: number, least = 1) => { const n = Math.max(least, Math.min(most, Math.round((b - a) * RATE) + 1)); return Array.from({ length: n }, (_, i) => within(a + (b - a) * i / Math.max(n - 1, 1))) }
     const images: { name: string; data: string }[] = []
     const sheet = async (name: string, at: number[], tile: number, columns: number, marked?: number) => {
       const h = Math.round(tile * height / width), label = 18
@@ -46,11 +36,42 @@ export async function critique(address: string, hits: number[], progress: (f: nu
       const data = (c.canvas as HTMLCanvasElement).toDataURL('image/jpeg', 0.85)
       images.push({ name, data: data.slice(data.indexOf(',') + 1) })
     }
+    if (look) {
+      const wide = tall ? 220 : 400, across = tall ? 8 : 4
+      if (look.from !== undefined || look.to !== undefined) {
+        const a = within(look.from ?? 0), b = within(look.to ?? duration)
+        if (b < a) throw new Error(`Nothing between those times; the video is ${duration.toFixed(2)} s`)
+        await sheet(`${a.toFixed(2)} to ${b.toFixed(2)}`, spread(a, b, 40), wide, across)
+      }
+      const at = look.times ?? []
+      for (let i = 0; i < at.length; i += 3) await sheet(`around ${at.slice(i, i + 3).join(', ')}`, at.slice(i, i + 3).flatMap(t => Array.from({ length: 16 }, (_, k) => within(t + (k - 5) / RATE))), tall ? 160 : 280, 8)
+      return { images, findings: `- ${width}x${height}, ${duration.toFixed(2)} s; a closer look at part of it, so nothing was measured` }
+    }
+
+    // Four times the size it is measured at: shrunk in one go, fine detail shimmers and hides the cuts.
+    const small = context(96 * 4, Math.max(2, Math.round(96 * height / width)) * 4)
+    const watcher = new Watcher(), total = Math.max(1, Math.round(duration * RATE))
+    let n = 0
+    for await (const f of sink.samplesAtTimestamps(Array.from({ length: total }, (_, i) => begin + (i + 0.5) / RATE))) {
+      if (f) {
+        f.draw(small, 0, 0, small.canvas.width, small.canvas.height)
+        f.close()
+        watcher.add(quarter(small.getImageData(0, 0, small.canvas.width, small.canvas.height)))
+      }
+      if (++n % 15 === 0) progress(n / total)
+    }
+    const picture = watcher.result()
+
+    const every = Math.max(1, Math.ceil(duration / 20)) / 2
+    const times = Array.from({ length: Math.ceil(duration / every) }, (_, i) => i * every)
     await sheet('contact', times, tall ? 180 : 360, tall ? 8 : 4)
     await sheet('phone', times, tall ? 108 : 180, tall ? 10 : 6)
     // Three frames before each cut and four after, a few cuts to a sheet.
     for (let i = 0; i < Math.min(picture.cuts.length, 15); i += 5)
       await sheet(`cuts ${i / 5 + 1}`, picture.cuts.slice(i, i + 5).flatMap(t => Array.from({ length: 8 }, (_, k) => Math.max(0, Math.min(t + (k - 3) / RATE, duration - 1 / RATE)))), tall ? 120 : 180, 8, 3)
+
+    for (let i = 0; i < Math.min(picture.moves.length, 15); i += 5)
+      await sheet(`fast moves ${i / 5 + 1}`, picture.moves.slice(i, i + 5).flatMap(([a, b]) => spread(a - 2 / RATE, b + 2 / RATE, 8, 8)), tall ? 120 : 180, 8)
 
     const hasSound = !!await input.getPrimaryAudioTrack()
     const buffer = hasSound ? await fetch(address).then(r => r.arrayBuffer()).then(b => new OfflineAudioContext(2, 1, 48000).decodeAudioData(b)) : null

@@ -52,6 +52,9 @@ export class Watcher {
       const usual = near[near.length >> 1]!
       if (diff[i]! > Math.max(0.06, 4 * usual) && diff[i]! >= Math.max(...diff.slice(Math.max(0, i - 2), i + 3))) cuts.push(i)
     }
+    // A whip, slide or zoom between scenes: much of the frame changing for a fifth of a second or so. Footage that always does that is not one.
+    const usual = [...diff].sort((a, b) => a - b)[n >> 1] ?? 0
+    const moves = runs(diff.map(d => d > Math.max(0.045, 3 * usual)), 5 / RATE).filter(([a, b]) => a > 0.1 && b - a < 2)
     const blank = detail.map((d, i) => d < 0.02 || cover[i]! < 0.005)
     const flash = (i: number) => mean[i]! > 0.85 && detail[i]! < 0.08
     const empty = runs(blank, 0.2)
@@ -61,6 +64,7 @@ export class Watcher {
     const end = still.at(-1)
     return {
       cuts: cuts.map(i => i / RATE),
+      moves,
       badCuts: cuts.filter(i => blank[i] || flash(i) || blank[Math.min(i + 1, n - 1)]).map(i => i / RATE),
       blank: empty,
       sparse: runs(cover.map(c => c < 0.03), 0.2).filter(r => !empty.some(e => e[0] <= r[0] && r[1] <= e[1])),
@@ -154,18 +158,26 @@ function limit(channels: Float32Array[], most: number) {
   for (const c of channels) for (let i = 0; i < n; i++) { const k = Math.floor(i / STEP), f = i % STEP / STEP; c[i] = c[i]! * (g[k]! * (1 - f) + g[k + 1]! * f) }
 }
 
-/** Where sounds start: sudden rises in energy, treble first. */
+/** Where sounds start: sudden rises in energy, in the treble or, for a thump under music, in the bass. */
 export function onsets(x: Float32Array, rate = 48000): number[] {
-  const HOP = 240
-  const level = Array.from({ length: Math.floor(x.length / HOP) }, (_, h) => {
-    let e = 0
-    for (let i = Math.max(1, h * HOP); i < (h + 1) * HOP; i++) e += (x[i]! - x[i - 1]!) ** 2
-    return 10 * Math.log10(e / HOP + 1e-9)
-  })
-  const rise = level.map((v, i) => i < 4 ? 0 : v - Math.max(...level.slice(i - 4, i)))
+  const HOP = 240, hops = Math.floor(x.length / HOP), treble = new Float64Array(hops), bass = new Float64Array(hops)
+  let low = 0
+  const k = 1 - Math.exp(-2 * Math.PI * 150 / rate)
+  for (let h = 0; h < hops; h++) for (let i = Math.max(1, h * HOP); i < (h + 1) * HOP; i++) {
+    treble[h]! += (x[i]! - x[i - 1]!) ** 2 / HOP
+    low += k * (x[i]! - low)
+    bass[h]! += low * low / HOP
+  }
+  /** `over`: hops a level is taken across, a low note needing longer. */
+  const starts = (e: Float64Array, over: number, least: number, quiet: number) => {
+    const level = Array.from(e, (_, i) => { let s = 0; for (let j = Math.max(0, i - over + 1); j <= i; j++) s += e[j]!; return 10 * Math.log10(s / over + quiet) })
+    const back = over * 2 + 2
+    const rise = level.map((v, i) => i < back ? 0 : v - Math.max(...level.slice(i - back, i - over + 1)))
+    return rise.flatMap((r, i) => r > least && r >= Math.max(...rise.slice(Math.max(0, i - 6), i + 7)) ? [i * HOP / rate] : [])
+  }
   const out: number[] = []
-  for (let i = 0; i < rise.length; i++)
-    if (rise[i]! > 4 && rise[i]! >= Math.max(...rise.slice(Math.max(0, i - 6), i + 7))) out.push(i * HOP / rate)
+  // Both at once are one sound.
+  for (const t of [...starts(treble, 1, 4, 1e-9), ...starts(bass, 4, 6, 1e-6)].sort((a, b) => a - b)) if (!out.length || t - out.at(-1)! > 0.05) out.push(t)
   return out
 }
 
@@ -184,6 +196,7 @@ export function findings(m: Measured): string {
   const out = [
     `${m.width}x${m.height}, ${s(m.duration)} s`,
     `cuts (${p.cuts.length}): ${p.cuts.map(s).join(', ') || 'none'}`,
+    `fast moves between scenes (${p.moves.length}): ${spans(p.moves)}`,
     `cuts that open on a blank or flash frame: ${p.badCuts.map(s).join(', ') || 'none'}${p.badCuts.length > 2 ? '  FAIL (more than 2)' : ''}`,
     `blank, one flat colour for 0.2 s or more: ${spans(p.blank)}`,
     `sparse, under 3% of the frame drawn (a gap between scenes, or meant?): ${spans(p.sparse)}`,
@@ -195,6 +208,6 @@ export function findings(m: Measured): string {
   else if (!Number.isFinite(m.sound.lufs)) out.push('sound: there is a track, and it is SILENT')
   else out.push(`sound: ${m.sound.lufs.toFixed(1)} LUFS, range ${m.sound.range.toFixed(1)} LU, peak ${m.sound.peak.toFixed(1)} dB`
     + (Math.abs(m.sound.lufs + 14) > 1 ? '  (aim for -14 LUFS)' : '') + (m.sound.peak > -1 ? '  (peak above -1)' : ''))
-  for (const h of m.hits) out.push(`hit at ${s(h.at)}: ${h.off === null ? 'no sound starts anywhere' : `nearest sound ${h.off >= 0 ? '+' : ''}${Math.round(h.off * 1000)} ms`}`)
+  for (const h of m.hits) out.push(`hit at ${s(h.at)}: ${h.off === null ? 'no sound starts anywhere' : Math.abs(h.off) > 0.15 ? 'no sound could be made out starting within 150 ms (music can hide one)' : `nearest sound ${h.off >= 0 ? '+' : ''}${Math.round(h.off * 1000)} ms`}`)
   return out.map(l => '- ' + l).join('\n')
 }

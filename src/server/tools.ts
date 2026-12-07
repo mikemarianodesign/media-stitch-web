@@ -150,12 +150,13 @@ fill and background are a hex colour or {colors:[...], stops?, angle (0 right, 9
 
   tool('job_status', 'Wait for an export, or for a background to be removed.', { job: z.string() }, async a => [report(await page.wait(a.job, 45))])
 
-  tool('critique', 'Watch a finished video and get contact, phone-size and cut sheets, with what can be measured: empty frames, still stretches, the end hold, loudness. Any video on this computer, so also a way to look through footage. Then score it as guide topic critique says.',
-    { path: z.string().optional().describe('Absolute path. Default: the open file\'s newest export.'), hits: z.array(z.number()).max(40).optional().describe('Seconds that should have a sound.') }, async a => {
+  tool('critique', 'Watch a finished video and get contact, phone-size, cut and fast-move sheets, with what can be measured: empty frames, still stretches, the end hold, loudness. Any video on this computer, so also a way to look through footage. Then score it as guide topic critique says. With from and to, or times, it only shows you those moments closely: frame by frame through a transition.',
+    { path: z.string().optional().describe('Absolute path. Default: the open file\'s newest export.'), hits: z.array(z.number()).max(40).optional().describe('Seconds that should have a sound.'),
+      from: z.number().min(0).optional().describe('Look closely from here, in seconds: up to 40 frames.'), to: z.number().min(0).optional(), times: z.array(z.number().min(0)).max(9).optional().describe('Look at the 16 frames around each of these.') }, async a => {
       const path = a.path ?? await store.lastExport()
       if (!path) throw new Error('Nothing has been exported; use export, or give a path')
       if (!isAbsolute(path) || !['.mp4', '.mov', '.m4v', '.webm'].includes(extname(path).toLowerCase()) || !await stat(path).catch(() => null)) throw new Error(`No video at ${path}`)
-      const r = await page.critique(path, a.hits ?? [])
+      const r = await page.critique(path, a.hits ?? [], a.from !== undefined || a.to !== undefined || a.times?.length ? { from: a.from, to: a.to, times: a.times } : null)
       return [
         text(`${path}\n${r.findings}`),
         ...r.images.flatMap(i => [text(i.name.toUpperCase()), { type: 'image' as const, data: i.data, mimeType: 'image/jpeg' }]),

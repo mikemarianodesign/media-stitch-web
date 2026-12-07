@@ -52,3 +52,15 @@ test('a mix is brought to -14 LUFS with its peaks held', () => {
   master(quiet)
   assert.deepEqual(quiet[0], was)
 })
+test('a slide between scenes is found, and busy footage is not one', () => {
+  const r = watch(90, i => i < 40 || i >= 50 ? frame(30, 220, i < 40 ? -48 : 48) : frame(220, 30, (i - 40) * 9 - 45))
+  assert.equal(r.moves.length, 1)
+  assert.ok(Math.abs(r.moves[0]![0] - 40 / RATE) < 0.1)
+  assert.deepEqual(watch(90, i => frame(30, 220, i % 2 * 10)).moves, [])
+})
+test('a thump under music is heard', () => {
+  let seed = 1
+  const noise = () => (seed = seed * 16807 % 2147483647) / 2147483647 - 0.5
+  const x = Float32Array.from({ length: 96000 }, (_, i) => noise() * 0.1 + (i < 48000 ? 0 : 0.5 * Math.sin((i - 48000) * 2 * Math.PI * 70 / 48000) * Math.exp(-(i - 48000) / 9000)))
+  assert.ok(onsets(x).some(t => Math.abs(t - 1) < 0.03), onsets(x).join())
+})
