@@ -2,6 +2,7 @@
 // cannot disagree. If a board must be drawn some new way, add to this; never fork it.
 
 import type { Canvas, CanvasKit, Image, Paint, Paragraph, Surface, TypefaceFontProvider } from 'canvaskit-wasm'
+import { uncropped } from '../core/geometry.ts'
 import { resolve, rgba } from '../core/keyframes.ts'
 import { isVisible, type Board, type Fill, type Layer } from '../core/model.ts'
 
@@ -34,7 +35,7 @@ export class Renderer {
   }
 
   /** `scale` is pixels per board point. */
-  drawBoard(surface: Surface, board: Board, t: number, assets: Assets, scale: number) {
+  drawBoard(surface: Surface, board: Board, t: number, assets: Assets, scale: number, cropping?: string | null) {
     const s = new Scope()
     const canvas = surface.getCanvas()
     canvas.save()
@@ -45,7 +46,10 @@ export class Renderer {
     canvas.drawRect(bounds, this.paint(s, board.background, board.width, board.height, 0, 0))
     for (const raw of board.layers) {
       if (raw.type === 'audio' || !isVisible(raw, board, t)) continue
-      this.drawLayer(s, surface, canvas, resolve(raw, t), assets)
+      const l = resolve(raw, t)
+      // While a picture is being cropped, all of it shows faintly behind the part that is kept.
+      if (raw.id === cropping) this.drawLayer(s, surface, canvas, { ...l, ...uncropped(l), opacity: 0.3, shadow: null, stroke: null, blur: 0, cornerRadius: 0 }, assets)
+      this.drawLayer(s, surface, canvas, l, assets)
     }
     canvas.restore()
     surface.flush()
@@ -91,10 +95,11 @@ export class Renderer {
         canvas.save()
         canvas.clipRRect(shape, ck.ClipOp.Intersect, true)
         if (img) {
-          const iw = img.width(), ih = img.height()
+          const [cx, cy, cw, ch] = l.crop, W = img.width(), H = img.height()
+          const iw = W * cw, ih = H * ch
           const k = l.sizing === 'fit' ? Math.min(w / iw, h / ih) : Math.max(w / iw, h / ih)
           const p = s.keep(new ck.Paint())
-          canvas.drawImageRectOptions(img, ck.XYWHRect(0, 0, iw, ih), ck.XYWHRect(-iw * k / 2, -ih * k / 2, iw * k, ih * k), ck.FilterMode.Linear, src ? ck.MipmapMode.None : ck.MipmapMode.Linear, p)
+          canvas.drawImageRectOptions(img, ck.XYWHRect(W * cx, H * cy, iw, ih), ck.XYWHRect(-iw * k / 2, -ih * k / 2, iw * k, ih * k), ck.FilterMode.Linear, src ? ck.MipmapMode.None : ck.MipmapMode.Linear, p)
         } else canvas.drawRect(rect, this.paint(s, '#8886', w, h, 0, 0))
         canvas.restore()
       }

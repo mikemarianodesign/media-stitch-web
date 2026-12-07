@@ -3,7 +3,7 @@ import wasm from 'canvaskit-wasm/bin/canvaskit.wasm?url'
 import { quantize } from '../core/keyframes.ts'
 import { PRESETS, isVisible, layerEnd, sourceTime, type Board, type Doc } from '../core/model.ts'
 import { Renderer } from '../render/skia.ts'
-import { finishTyping, overlay, point, startEditing, type } from './edit.ts'
+import { crop, finishTyping, overlay, point, startEditing, type } from './edit.ts'
 import { actions, inspector, setFonts } from './inspector.ts'
 import { Media, clips } from './media.ts'
 import { exportVideo, screenshot } from './output.ts'
@@ -47,7 +47,7 @@ function fit() {
 function draw() {
   const b = board()
   const visible = b && app.editing ? { ...b, layers: b.layers.filter(l => l.id !== app.editing) } : b
-  if (visible && surface) renderer.drawBoard(surface, visible, app.time, media.assets(frames), scale)
+  if (visible && surface) renderer.drawBoard(surface, visible, app.time, media.assets(frames), scale, app.playing ? null : app.cropping)
   if (b) {
     $('clock').textContent = `${app.time.toFixed(2)} / ${b.duration.toFixed(2)} s`
     $('head').style.left = app.time / b.duration * 100 + '%'
@@ -117,6 +117,11 @@ async function pump(b: Board, id: string, mine: number) {
   const wait = () => new Promise(requestAnimationFrame)
   while (mine === run && app.time < l.start - 0.2) await wait()
   if (mine !== run || app.time >= layerEnd(l, b)) return
+  if (l.freezeAt !== null) {
+    const f = await (await media.sink(l, 1280)).getCanvas(l.freezeAt)
+    if (f && mine === run) frames.set(id, f.canvas)
+    return
+  }
   const it = (await media.sink(l, 1280)).canvases(sourceTime(l, Math.max(app.time, l.start)))
   for await (const f of it) {
     while (mine === run && f.timestamp > l.trimStart + (app.time - l.start) * l.speed) await wait()
@@ -225,6 +230,19 @@ actions.duplicate = async () => {
   const ids = await commit(selected().map(l => ({ op: 'duplicate', layer: l.id })))
   if (ids.length) select(ids)
 }
+/** Split and Freeze act on what is selected, at the playhead. */
+async function cut(op: 'split' | 'freeze') {
+  pause()
+  const b = board(); if (!b) return
+  const ls = selected().filter(l => app.time > l.start && app.time < layerEnd(l, b) && (op === 'split' || l.type === 'video'))
+  if (!ls.length) return toast(op === 'split' ? 'Select a layer and put the playhead inside it' : 'Select a video and put the playhead inside it')
+  const ids = await commit(ls.map(l => ({ op, layer: l.id, time: app.time })))
+  if (ids.length) { select(ids); settle() }
+}
+$('split').onclick = () => cut('split')
+$('freeze').onclick = () => cut('freeze')
+actions.crop = crop
+
 actions.remove = () => {
   const ls = selected()
   if (app.key) {
@@ -265,6 +283,10 @@ addEventListener('keydown', e => {
   if (mod) return
   if (e.code === 'Space') return run(() => { if (!e.repeat) app.playing ? pause() : play() })
   if (key === 'delete' || key === 'backspace') return run(actions.remove)
+  if ((key === 'escape' || key === 'enter') && app.cropping) return run(crop)
+  if (key === 'c' && !e.repeat) return run(crop)
+  if (key === 's' && !e.repeat) return run(() => cut('split'))
+  if (key === 'f' && !e.repeat) return run(() => cut('freeze'))
   if (key === 'escape') return run(() => select([]))
   if (key === 'enter' && selected()[0]?.type === 'text') return run(() => type(selected()[0]!))
   if (key === ',' || key === '.') return run(() => { pause(); seek(app.time + (key === '.' ? 1 : -1) / 30) })
@@ -315,7 +337,7 @@ events.onmessage = e => {
     if (app.playing) pause()
     if (opened) {
       finishTyping(false)
-      app.project = m.project; app.boardID = ''; app.time = 0; app.selection = new Set(); app.key = null; app.recording = false
+      app.project = m.project; app.boardID = ''; app.time = 0; app.selection = new Set(); app.key = null; app.cropping = null; app.recording = false
       media.open(m.project)
       frames = new Map()
       document.title = m.project || 'Media Stitch Web'

@@ -92,11 +92,12 @@ export class Store {
     const kind = KINDS[extname(path).toLowerCase()]
     if (!kind) throw new Error(`Cannot import ${extname(path) || 'a file with no extension'}; one of ${Object.keys(KINDS).join(' ')}`)
     const data = await readFile(path).catch(() => { throw new Error(`Cannot read ${path}`) })
-    const file = `${createHash('sha256').update(data).digest('hex').slice(0, 8)}-${basename(path)}`
+    const hash = createHash('sha256').update(data).digest('hex').slice(0, 8)
+    const file = basename(path).startsWith(hash) ? basename(path) : `${hash}-${basename(path)}`
     const dest = join(this.dir(this.project!), 'media', file)
     const info = await probe(path, kind)
     await mkdir(join(this.dir(this.project!), 'media'), { recursive: true })
-    await copyFile(path, dest)
+    if (path !== dest) await copyFile(path, dest)
     return { kind, file, ...info }
   }
 

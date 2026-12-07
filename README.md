@@ -25,7 +25,7 @@ Then ask for something: "Make a 9:16 ad for my app from the recording in ~/Movie
 
 You and the agent work on the same file. Every change, yours or its, is one undo step.
 
-- **Canvas:** click to select, drag to move, pull a handle to resize or the knob to rotate. Double-click text to retype it. Drop pictures, video and sound straight in. Hold ⌘ (Ctrl) while dragging to turn snapping off, and ⇧ to keep straight lines, proportions or 15° steps.
+- **Canvas:** click to select, drag to move, pull a handle to resize or the knob to rotate. Double-click text to retype it, or a picture or video to crop it. Drop pictures, video and sound straight in. Hold ⌘ (Ctrl) while dragging to turn snapping off, and ⇧ to keep straight lines, proportions or 15° steps.
 - **Timeline:** drag a bar to move a layer in time, its ends to trim it, a diamond to move a keyframe, and a name to reorder. Double-click a name to change it.
 - **Animating:** turn on **Animate**, move the playhead, and change something: that becomes a keyframe. Or click the diamond beside a property. With Animate off, changing something animated moves its whole animation.
 - **Lock** a backdrop so you stop picking it up by accident.
@@ -36,6 +36,8 @@ You and the agent work on the same file. Every change, yours or its, is one undo
 | , and . | Back or forward a frame |
 | T, R, O | Add text, a rectangle, an ellipse |
 | Arrows | Nudge; with ⇧, by 10 |
+| S, F | Split at the playhead, freeze the video frame for a second |
+| C | Crop |
 | ⌘D, Delete | Duplicate, delete |
 | ⌘] and ⌘[ | Forward, backward |
 | ⌘Z, ⇧⌘Z | Undo, redo |
@@ -57,4 +59,4 @@ The server listens on 127.0.0.1 only and refuses requests from other web pages. 
 
 ## Not here yet
 
-Frames and auto layout, a brand library, linked boards, crops, chroma key, PNG export, emoji (no emoji font), and other browsers.
+Frames and auto layout, a brand library, linked boards, chroma key, PNG export, emoji (no emoji font), and other browsers.

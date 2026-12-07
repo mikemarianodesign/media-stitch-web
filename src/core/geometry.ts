@@ -57,6 +57,52 @@ export function resize(l: Box, h: Handle, to: Point, keepRatio: boolean, centred
   return { size, center: [l.center[0] + was[0] - now[0], l.center[1] + was[1] - now[1]] }
 }
 
+export type Crop = [number, number, number, number]
+
+/** What a box really shows: its crop, less whatever filling the box cuts off the sides. */
+export function visibleCrop(l: Pick<Layer, 'crop' | 'sizing' | 'mediaSize' | 'size'>): Crop {
+  const [x, y, w, h] = l.crop, [mw, mh] = l.mediaSize
+  if (l.sizing === 'fit' || !mw || !mh) return l.crop
+  const want = l.size[0] / l.size[1], have = (w * mw) / (h * mh)
+  if (have > want) { const n = w * want / have; return [x + (w - n) / 2, y, n, h] }
+  const n = h * have / want
+  return [x, y + (h - n) / 2, w, n]
+}
+
+/** The whole picture, where it would be if none of it were cut off. */
+export function uncropped(l: Layer): Pick<Layer, 'crop' | 'size' | 'center'> {
+  const [x, y, w, h] = visibleCrop(l), size: Point = [l.size[0] / w, l.size[1] / h]
+  const at = toBoard(l, [(0.5 - x - w / 2) * size[0], (0.5 - y - h / 2) * size[1]]), now = toBoard({ ...l, size }, [0, 0])
+  return { crop: [0, 0, 1, 1], size, center: [l.center[0] + at[0] - now[0], l.center[1] + at[1] - now[1]] }
+}
+
+/** Slide the picture under its box. */
+export function slideCrop(l: Box, c: Crop, from: Point, to: Point): Crop {
+  const a = toLocal(l, from), b = toLocal(l, to)
+  const put = (v: number, n: number) => Math.min(Math.max(v, 0), 1 - n)
+  return [put(c[0] - (b[0] - a[0]) / l.size[0] * c[2], c[2]), put(c[1] - (b[1] - a[1]) / l.size[1] * c[3], c[3]), c[2], c[3]]
+}
+
+/** Move a side of the box over a picture that stays where it is. */
+export function resizeCrop(l: Box, c: Crop, h: Handle, to: Point): { crop: Crop; size: Point; center: Point } {
+  const p = toLocal(l, to), side = { ...l }
+  const edge = (i: 0 | 1): [number, number] => {
+    const n = l.size[i], per = c[i + 2]! / n
+    // The picture's own edges, in the layer's box.
+    const lo = -n / 2 - c[i]! / per, hi = lo + 1 / per
+    let a = -n / 2, b = n / 2
+    if (h[i] < 0) a = Math.min(Math.max(p[i], lo), b - 8)
+    if (h[i] > 0) b = Math.max(Math.min(p[i], hi), a + 8)
+    return [a, b]
+  }
+  const [x0, x1] = edge(0), [y0, y1] = edge(1)
+  const px = c[2] / l.size[0], py = c[3] / l.size[1]
+  const crop: Crop = [c[0] + (x0 + l.size[0] / 2) * px, c[1] + (y0 + l.size[1] / 2) * py, (x1 - x0) * px, (y1 - y0) * py]
+  side.size = [x1 - x0, y1 - y0]
+  const was = toBoard(l, [(x0 + x1) / 2, (y0 + y1) / 2]), now = toBoard(side, [0, 0])
+  return { crop, size: side.size, center: [l.center[0] + was[0] - now[0], l.center[1] + was[1] - now[1]] }
+}
+
 /** The smallest nudge that lines something up, per axis. Measured from where the drag started, every time. */
 export function snap(moving: number[], targets: number[], reach: number): { by: number; at: number | null } {
   let best = { by: 0, at: null as number | null }, d = reach

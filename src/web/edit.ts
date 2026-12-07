@@ -1,7 +1,7 @@
 // Working on the canvas: pick, move, resize, rotate, and type.
 
 import { isVisible, type Layer } from '../core/model.ts'
-import { bounds, corners, handlePoint, hits, pivot, resize, snap, toBoard, type Handle, type Point } from '../core/geometry.ts'
+import { resizeCrop, slideCrop, visibleCrop, bounds, corners, handlePoint, hits, pivot, resize, snap, toBoard, type Handle, type Point } from '../core/geometry.ts'
 import { app, board, change, changed, commit, drop, now, preview, select, selected } from './state.ts'
 
 const HANDLES: Handle[] = [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]]
@@ -39,8 +39,8 @@ export function overlay() {
   const l = ls[0]!
   const top = px(handlePoint(l, [0, -1])), a = (l.rotation - 90) * Math.PI / 180
   const knob: Point = [top[0] + Math.cos(a) * 24, top[1] + Math.sin(a) * 24]
-  add('line', { x1: top[0], y1: top[1], x2: knob[0], y2: knob[1], class: 'outline' })
-  add('circle', { cx: knob[0], cy: knob[1], r: 6, class: 'knob', 'data-rotate': 1 })
+  if (!app.cropping) add('line', { x1: top[0], y1: top[1], x2: knob[0], y2: knob[1], class: 'outline' })
+  if (!app.cropping) add('circle', { cx: knob[0], cy: knob[1], r: 6, class: 'knob', 'data-rotate': 1 })
   for (const h of HANDLES) {
     const [x, y] = px(handlePoint(l, h)), n = h[0] && h[1] ? 9 : 7
     const angle = Math.atan2(h[1], h[0]) * 180 / Math.PI + l.rotation
@@ -69,7 +69,11 @@ export function startEditing(pause: () => void) {
     const p = point(e), target = e.target as Element
     const handle = target.getAttribute('data-handle'), only = selected()[0]
     const base = { from: p, x: e.clientX, y: e.clientY, travelled: false, edits: [] }
-    if (handle && only) drag = { ...base, move: resizing(only, handle.split(',').map(Number) as Handle) }
+    if (app.cropping && only) {
+      if (handle) drag = { ...base, move: cropping(only, handle.split(',').map(Number) as Handle) }
+      else if (hits(now(only), p)) drag = { ...base, move: cropping(only, null) }
+      else { app.cropping = null; changed(); return }
+    } else if (handle && only) drag = { ...base, move: resizing(only, handle.split(',').map(Number) as Handle) }
     else if (target.hasAttribute('data-rotate') && only) drag = { ...base, move: rotating(only, p) }
     else {
       const hit = pick(p)
@@ -107,6 +111,8 @@ export function startEditing(pause: () => void) {
   addEventListener('keydown', e => { if (e.key === 'Escape' && drag) { end(false); e.stopImmediatePropagation() } }, true)
   stage.addEventListener('dblclick', e => {
     const hit = pick(point(e))
+    if (app.cropping) { app.cropping = null; changed(); return }
+    if (hit?.type === 'image' || hit?.type === 'video') { select([hit.id]); crop() }
     if (hit?.type === 'text') { select([hit.id]); type(hit) }
   })
 }
@@ -143,6 +149,21 @@ function resizing(l: Layer, h: Handle): Drag['move'] {
     const r = resize(t, h, p, !!keep, e.altKey)
     return change(l, { size: r.size.map(round), center: r.center.map(round) })
   }
+}
+
+/** Crop: the handles move the box over the picture, and a drag slides the picture under the box. */
+function cropping(l: Layer, h: Handle | null): Drag['move'] {
+  const t = now(l), c = visibleCrop(t)
+  return p => {
+    if (!h) return change(l, { crop: slideCrop(t, c, drag!.from, p) })
+    const r = resizeCrop(t, c, h, p)
+    return change(l, { crop: r.crop, size: r.size, center: r.center })
+  }
+}
+export function crop() {
+  const l = selected()[0]
+  app.cropping = app.cropping || !l || l.locked || !['image', 'video'].includes(l.type) ? null : l.id
+  changed()
 }
 
 function rotating(l: Layer, from: Point): Drag['move'] {

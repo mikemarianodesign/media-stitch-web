@@ -2,7 +2,7 @@
 // line per edit out. A bad edit is refused with a reason and the rest of the batch goes on.
 
 import { animated, quantize, resolve, setKey, valueAt } from './keyframes.ts'
-import { BLENDS, PRESETS, newID, newBoard, newLayer, type Animatable, type Board, type Doc, type Easing, type Fill, type Layer, type LayerType, type Prop, type Reveal } from './model.ts'
+import { BLENDS, FPS, PRESETS, layerEnd, newID, sourceTime, newBoard, newLayer, type Animatable, type Board, type Doc, type Easing, type Fill, type Layer, type LayerType, type Prop, type Reveal } from './model.ts'
 
 export interface Outcome { ok: boolean; message: string; id?: string }
 class Refusal extends Error {}
@@ -101,6 +101,29 @@ function perform(doc: Doc, e: any): { message: string; id?: string } {
       b.layers.splice(b.layers.indexOf(l) + 1, 0, copy)
       return { message: copy.id, id: copy.id }
     }
+    case 'split': {
+      const { b, l } = layer(doc, e)
+      const tail = split(b, l, quantize(time(e.time, 'time')))
+      return { message: `${l.id} into ${l.id} and ${tail.id}`, id: tail.id }
+    }
+    case 'freeze': {
+      // Stop on a frame, then carry on: what is left of the clip waits until the hold is over.
+      const { b, l } = layer(doc, e)
+      if (l.type !== 'video') refuse('only a video can freeze')
+      const t = quantize(time(e.time, 'time')), hold = Math.max(quantize(num(e.duration ?? 1, 'duration')), 1 / FPS)
+      const still = structuredClone(l)
+      still.freezeAt = sourceTime(l, t)
+      const tail = split(b, l, t)
+      for (const p of animated(l)) (still as any)[p] = valueAt(still, p, t)
+      Object.assign(still, { id: newID(), name: `${l.name} freeze`, start: t, end: quantize(t + hold), keys: [], muted: true })
+      b.layers.splice(b.layers.indexOf(l) + 1, 0, still)
+      const end = layerEnd(tail, b)
+      tail.start = quantize(tail.start + hold)
+      if (tail.end !== null) tail.end = quantize(tail.end + hold)
+      for (const k of tail.keys) k.time = quantize(k.time + hold)
+      if (tail.start >= b.duration - 1e-6 || end <= t) b.layers = b.layers.filter(x => x !== tail)
+      return { message: `${l.id} held ${hold}s as ${still.id}`, id: still.id }
+    }
     case 'shift': {
       // The whole thing happens earlier or later: its keys go with it.
       const { b, l } = layer(doc, e)
@@ -157,7 +180,7 @@ function perform(doc: Doc, e: any): { message: string; id?: string } {
       return { message: b.name }
     }
   }
-  return refuse('unknown op; one of add, set, keyframe, animate, clearKeyframes, moveKey, deleteKey, easeKey, shift, duplicate, delete, order, board, addBoard, deleteBoard')
+  return refuse('unknown op; one of add, set, keyframe, animate, clearKeyframes, moveKey, deleteKey, easeKey, split, freeze, shift, duplicate, delete, order, board, addBoard, deleteBoard')
 }
 
 /** `under` a layer, `to: "back"`, or on top. */
@@ -165,6 +188,30 @@ export function insert(b: Board, l: Layer, e: any) {
   let i = e.to === 'back' ? 0 : b.layers.length
   if (e.under) i = b.layers.indexOf(findLayer(b, e.under) ?? refuse(`no layer ${e.under}`))
   b.layers.splice(i, 0, l)
+}
+
+/** Two whole layers: each can be trimmed back over the cut. The first keeps its id. */
+function split(b: Board, l: Layer, t: number): Layer {
+  const end = layerEnd(l, b)
+  if (t < l.start + 1 / FPS - 1e-6 || t > end - 1 / FPS + 1e-6) refuse(`${t}s is not inside ${l.name}, which runs ${l.start}s to ${end}s`)
+  const tail = structuredClone(l)
+  tail.id = newID()
+  tail.start = t
+  if (l.freezeAt === null && (l.type === 'video' || l.type === 'audio')) tail.trimStart = l.trimStart + (t - l.start) * l.speed
+  for (const p of animated(l)) {
+    const at = valueAt(l, p, t), times = l.keys.filter(k => k.values[p] !== undefined).map(k => k.time)
+    // A move that crosses the cut is kept whole on both sides, so each half follows the same curve:
+    // the first keeps the key it was heading for, the second the key it came from.
+    const next = times.find(x => x > t + 1e-6) ?? t, last = times.findLast(x => x < t - 1e-6) ?? t
+    const crosses = next > t && last < t
+    for (const k of l.keys) if (k.time > (crosses ? next : t) + 1e-6) delete k.values[p]
+    for (const k of tail.keys) if (k.time < (crosses ? last : t) - 1e-6) delete k.values[p]
+    for (const half of [l, tail]) if (!half.keys.some(k => k.values[p] !== undefined)) (half as any)[p] = at
+  }
+  for (const half of [l, tail]) half.keys = half.keys.filter(k => Object.keys(k.values).length)
+  l.end = t
+  b.layers.splice(b.layers.indexOf(l) + 1, 0, tail)
+  return tail
 }
 
 // MARK: finding things
@@ -244,6 +291,13 @@ function keyValues(l: Layer, props: any, t: number): Partial<Animatable> {
       case 'scale': out[k] = clamp(num(v, k), 0, 20); break
       case 'blur': case 'cornerRadius': out[k] = Math.max(num(v, k), 0); break
       case 'fontSize': out[k] = clamp(num(v, k), 4, 800); break
+      case 'crop': {
+        if (v === null) { out[k] = [0, 0, 1, 1]; break }
+        const [x, y, w, h] = nums(v, 4, k) as [number, number, number, number]
+        if (x < -0.001 || y < -0.001 || w < 0.01 || h < 0.01 || x + w > 1.001 || y + h > 1.001) refuse('crop: [x, y, width, height] as fractions inside the picture')
+        out[k] = [x, y, w, h]
+        break
+      }
       case 'rotation': out[k] = num(v, k); break
       case 'fill': out[k] = fill(v); break
       case 'textColor': out[k] = color(v); break
@@ -255,7 +309,7 @@ function keyValues(l: Layer, props: any, t: number): Partial<Animatable> {
   return out
 }
 
-export const KEYABLE = new Set(['frame', 'center', 'x', 'y', 'size', 'opacity', 'volume', 'reveal', 'scale', 'blur', 'cornerRadius', 'fontSize', 'rotation', 'fill', 'textColor'])
+export const KEYABLE = new Set(['frame', 'center', 'x', 'y', 'size', 'opacity', 'volume', 'reveal', 'scale', 'blur', 'cornerRadius', 'fontSize', 'rotation', 'fill', 'textColor', 'crop'])
 
 export function setProps(l: Layer, props: any, t: number) {
   const keyable = Object.fromEntries(Object.entries(props).filter(([k]) => KEYABLE.has(k)))
@@ -287,6 +341,7 @@ export function setProps(l: Layer, props: any, t: number) {
       case 'start': l.start = quantize(time(v, k)); break
       case 'end': l.end = v === null ? null : quantize(time(v, k)); break
       case 'trimStart': l.trimStart = time(v, k); break
+      case 'freezeAt': l.freezeAt = v === null ? null : time(v, k); break
       case 'speed': l.speed = clamp(num(v, k), 0.1, 10); break
       case 'stroke': l.stroke = v === null ? null : { color: color(v.color), width: num(v.width, 'stroke width') }; break
       case 'shadow': l.shadow = v === null ? null : { color: color(v.color ?? '#00000080'), x: num(v.x ?? 0, 'x'), y: num(v.y ?? 8, 'y'), blur: num(v.blur ?? 24, 'blur') }; break

@@ -23,6 +23,8 @@ export interface Animatable {
   fontSize: number
   reveal: number
   volume: number
+  /** The part of the picture shown: x, y, width, height as fractions of it. */
+  crop: [number, number, number, number]
   fill: Fill
   textColor: string
 }
@@ -54,6 +56,9 @@ export interface Layer extends Animatable {
   media: string | null
   sizing: 'fill' | 'fit'
   mediaDuration: number
+  mediaSize: [number, number]
+  /** Hold this moment of the footage, in its own seconds. */
+  freezeAt: number | null
   trimStart: number
   speed: number
   muted: boolean
@@ -102,7 +107,7 @@ export function newLayer(type: LayerType, board: Board): Layer {
     text: 'Text', font: 'Inter', weight: 700, fontSize: 80, textColor: '#000000',
     align: 'center', lineHeight: 1.1, letterSpacing: 0,
     reveal: 1, revealStyle: null, revealUnit: 'word',
-    media: null, sizing: 'fill', mediaDuration: 0, trimStart: 0, speed: 1, muted: false, volume: 1,
+    media: null, sizing: 'fill', mediaDuration: 0, mediaSize: [0, 0], freezeAt: null, crop: [0, 0, 1, 1], trimStart: 0, speed: 1, muted: false, volume: 1,
     start: 0, end: null, keys: [],
   }
 }
@@ -120,7 +125,7 @@ export function decode(raw: any): Doc {
 /** When a layer leaves the screen. A clip with no out-point lasts as long as its footage. */
 export function layerEnd(l: Layer, board: Board): number {
   if (l.end !== null) return Math.min(l.end, board.duration)
-  if ((l.type === 'video' || l.type === 'audio') && l.mediaDuration > 0)
+  if ((l.type === 'video' || l.type === 'audio') && l.mediaDuration > 0 && l.freezeAt === null)
     return Math.min(l.start + (l.mediaDuration - l.trimStart) / l.speed, board.duration)
   return board.duration
 }
@@ -133,4 +138,4 @@ export function isVisible(l: Layer, board: Board, t: number): boolean {
 
 /** Where in its own footage a clip is at a moment on the board. Canvas and export both ask this. */
 export const sourceTime = (l: Layer, t: number) =>
-  Math.min(Math.max(l.trimStart + (t - l.start) * l.speed, 0), Math.max(l.mediaDuration - 0.01, 0))
+  Math.min(Math.max(l.freezeAt ?? l.trimStart + (t - l.start) * l.speed, 0), Math.max(l.mediaDuration - 0.01, 0))

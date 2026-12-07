@@ -125,7 +125,7 @@ export class Media {
   async schedule(ctx: BaseAudioContext, board: Board, from: number, at: () => number): Promise<AudioBufferSourceNode[]> {
     const { valueAt } = await import('../core/keyframes.ts')
     const parts = await Promise.all(board.layers
-      .filter(l => (l.type === 'video' || l.type === 'audio') && l.media && !l.muted && !l.hidden)
+      .filter(l => (l.type === 'video' || l.type === 'audio') && l.media && !l.muted && !l.hidden && l.freezeAt === null)
       .map(async l => ({ l, buffer: await this.sound(l.media!) })))
     const t0 = at(), nodes: AudioBufferSourceNode[] = []
     for (const { l, buffer } of parts) {

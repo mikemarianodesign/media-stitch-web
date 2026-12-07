@@ -65,3 +65,63 @@ test('a duplicate is its own layer, above the original', () => {
   ls[1]!.keys[0]!.values.opacity = 0.7
   assert.equal(ls[0]!.keys[0]!.values.opacity, 0)
 })
+
+import { resizeCrop, slideCrop, uncropped, visibleCrop } from '../src/core/geometry.ts'
+import { resolve } from '../src/core/keyframes.ts'
+import { layerEnd, newLayer, sourceTime } from '../src/core/model.ts'
+
+const clip = () => {
+  const d = newDoc('t'), b = d.boards[0]!
+  b.duration = 10
+  b.layers.push({ ...newLayer('video', b), id: 'v', name: 'v', media: 'x', mediaDuration: 30, start: 1, end: 7, trimStart: 4, speed: 2,
+    keys: [{ time: 2, values: { scale: 1 }, in: 'linear', out: 'linear' }, { time: 6, values: { scale: 3 }, in: 'linear', out: 'linear' }] })
+  return d
+}
+const cut = (...e: any[]) => { const r = applyEdits(clip(), e); return { b: r.doc.boards[0]!, ls: r.doc.boards[0]!.layers, ok: r.outcomes[0]!.ok } }
+
+test('a split shows exactly what was there, on both sides', () => {
+  const was = clip().boards[0]!.layers[0]!, { ls: [a, z] } = cut({ op: 'split', layer: 'v', time: 4 })
+  assert.deepEqual([a!.start, a!.end, z!.start, z!.end], [1, 4, 4, 7])
+  for (const t of [1, 3, 3.9]) { near([sourceTime(a!, t), resolve(a!, t).scale], [sourceTime(was, t), resolve(was, t).scale]) }
+  for (const t of [4, 5, 6.9]) { near([sourceTime(z!, t), resolve(z!, t).scale], [sourceTime(was, t), resolve(was, t).scale]) }
+})
+
+test('split past the last key: the second half simply is that pose', () => {
+  const { ls: [, z] } = cut({ op: 'split', layer: 'v', time: 6.5 })
+  assert.deepEqual([z!.keys.length, z!.scale], [0, 3])
+})
+
+test('a split outside the clip is refused', () => {
+  for (const time of [0.5, 1, 7, 9]) assert.ok(!cut({ op: 'split', layer: 'v', time }).ok)
+})
+
+test('a freeze holds one frame and then carries on from it', () => {
+  const { b, ls: [a, f, z] } = cut({ op: 'freeze', layer: 'v', time: 4, duration: 1.5 })
+  assert.deepEqual([a!.end, f!.start, f!.end, z!.start, z!.end], [4, 4, 5.5, 5.5, 8.5])
+  near([sourceTime(f!, 4), sourceTime(f!, 5.4), sourceTime(z!, 5.5)], [10, 10, 10])
+  near([resolve(f!, 5).scale, resolve(z!, 5.5).scale], [2, 2])
+  assert.equal(layerEnd(f!, b), 5.5)
+})
+
+const pic = (): any => ({ ...newLayer('image', newDoc('t').boards[0]!), ...box, mediaSize: [1000, 1000] })
+
+test('filling a box cuts the sides off, and crop mode starts from what shows', () => {
+  near(visibleCrop(pic()), [0, 0.25, 1, 0.5])
+})
+
+test('cropping moves the box and never the picture', () => {
+  const l = pic(), c = visibleCrop(l), whole = uncropped({ ...l, crop: c })
+  const r = resizeCrop(l, c, [1, 0], toBoard(l, [40, 0]))
+  near(r.crop, [0, 0.25, 0.7, 0.5])
+  const after = uncropped({ ...l, ...r })
+  near(after.size, whole.size)
+  near(toBoard({ ...l, ...after }, [0, 0]), toBoard({ ...l, ...whole }, [0, 0]))
+  // Not past the picture's own edge.
+  near(resizeCrop(l, c, [0, 1], toBoard(l, [0, 999])).crop, [0, 0.25, 1, 0.75])
+  near(slideCrop(l, c, toBoard(l, [0, 0]), toBoard(l, [0, 50])), [0, 0, 1, 0.5])
+})
+
+test('a crop outside the picture is refused', () => {
+  assert.ok(!cut({ op: 'set', layer: 'v', props: { crop: [0.5, 0, 0.8, 1] } }).ok)
+  assert.ok(cut({ op: 'set', layer: 'v', props: { crop: [0.2, 0, 0.8, 1] } }).ok)
+})

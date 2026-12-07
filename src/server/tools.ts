@@ -1,4 +1,5 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { join } from 'node:path'
 import { z } from 'zod'
 import { applyEdits, board, describe, insert, setProps } from '../core/edits.ts'
 import { newLayer, type Doc } from '../core/model.ts'
@@ -16,6 +17,7 @@ export async function place(store: Store, page: Page, path: string, a: any) {
   if (store.project !== project) throw new Error('Another file was opened meanwhile')
   const next = structuredClone(store.doc), b = board(next, a.board), l = newLayer(m.kind, b)
   l.media = m.file
+  l.mediaSize = [m.width, m.height]
   l.mediaDuration = m.duration
   l.name = m.file.slice(9).replace(/\.[^.]+$/, '')
   const k = Math.min(b.width * 0.7 / (m.width || 1), b.height * 0.7 / (m.height || 1))
@@ -62,12 +64,13 @@ Each edit is one of:
 {op:"animate", layer, at, duration, from, to, easing}
 {op:"keyframe", layer, time, props, easing?, out?}
 {op:"clearKeyframes", layer, props?:[names]}  {op:"moveKey", layer, time, to}  {op:"deleteKey", layer, time}
+{op:"split", layer, time} cuts in two  {op:"freeze", layer, time, duration} holds a frame of a video, then carries on
 {op:"shift", layer, by} moves a layer and its keys in time  {op:"duplicate", layer}
 {op:"delete", layer}  {op:"order", layer, to:"front"|"back"|"forward"|"backward"}
 {op:"board", board?, name?, duration?, background?, preset?}  {op:"addBoard", name, preset}  {op:"deleteBoard", board}
 layer is an id or a unique name, so a layer added earlier in the batch can be named later in it.
-Animatable props: frame, center, x, y, size, rotation, scale, opacity, blur, cornerRadius, fontSize, reveal, volume, fill, textColor.
-Other props: name, hidden, locked (the person cannot pick it up on the canvas; lock backdrops and glows), start, end, anchor, blend (normal, multiply, screen, overlay, plus), stroke {color,width}, shadow {color,x,y,blur}, text, font, weight (100 to 900), align, lineHeight, letterSpacing (% of size), revealStyle, revealUnit, sizing (fill, fit), trimStart, speed, muted.
+Animatable props: frame, center, x, y, size, rotation, scale, opacity, blur, cornerRadius, fontSize, reveal, volume, fill, textColor, crop [x, y, width, height] in fractions of the picture (animate it for a push-in; null resets).
+Other props: name, hidden, locked (the person cannot pick it up on the canvas; lock backdrops and glows), start, end, anchor, blend (normal, multiply, screen, overlay, plus), stroke {color,width}, shadow {color,x,y,blur}, text, font, weight (100 to 900), align, lineHeight, letterSpacing (% of size), revealStyle, revealUnit, sizing (fill, fit), trimStart, speed, muted, freezeAt (source seconds).
 fill and background are a hex colour or {colors:[...], stops?, angle (0 right, 90 down), kind:"linear"|"radial"}.`,
     { edits: z.array(z.record(z.string(), z.any())) }, async a => {
       const r = applyEdits(doc(), a.edits)
@@ -76,9 +79,9 @@ fill and background are a hex colour or {colors:[...], stops?, angle (0 right, 9
       return [text(r.outcomes.map(o => o.message).join('\n'))]
     })
 
-  tool('import_media', 'Copy an image, video or audio file into the open file and place it as a layer. props are as in apply_edits; with no frame it is fitted to 70% of the board.',
-    { path: z.string().describe('Absolute path on this computer.'), board: boardRef, under: z.string().optional(), to: z.literal('back').optional(), props: z.record(z.string(), z.any()).optional() }, async a => {
-      const { l, m } = await place(store, page, a.path, a)
+  tool('import_media', 'Copy an image, video or audio file into the open file and place it as a layer. Give path, or media to place something the file already holds. props are as in apply_edits; with no frame it is fitted to 70% of the board.',
+    { path: z.string().optional().describe('Absolute path on this computer.'), media: z.string().optional().describe('The media filename or layer name get_document reports.'), board: boardRef, under: z.string().optional(), to: z.literal('back').optional(), props: z.record(z.string(), z.any()).optional() }, async a => {
+      const { l, m } = await place(store, page, held(doc(), a), a)
       return [text({ layer: l.id, name: l.name, kind: m.kind, natural: [m.width, m.height], duration: m.duration })]
     })
 
@@ -92,6 +95,13 @@ fill and background are a hex colour or {colors:[...], stops?, angle (0 right, 9
       ]
     })
 
+  /** Stored by content, so bringing the same file in again costs nothing. */
+  const held = (d: Doc, a: any): string => {
+    if (a.path) return a.path
+    const l = d.boards.flatMap(b => b.layers).find(l => l.media && (l.media === a.media || l.name === a.media))
+    if (!l) throw new Error(a.media ? `No media called ${a.media}` : 'Give a path or media')
+    return join(store.dir(store.project!), 'media', l.media!)
+  }
   const report = (j: { id: string; path?: string; error?: string }) =>
     text(j.path ? `Exported to ${j.path}` : j.error ? `Export failed: ${j.error}` : `Still exporting. Call job_status {"job":"${j.id}"}`)
 

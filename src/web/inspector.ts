@@ -22,7 +22,7 @@ export function inspector() {
   const l = ls[0]
   const kind = (f: Fill) => typeof f === 'string' ? 'solid' : `${f.kind}${f.colors.length}`
   const key = app.key && l?.keys.find(k => Math.abs(k.time - app.key!.time) < 0.01)
-  const next = JSON.stringify([b.id, ls.map(l => l.id), l && [l.type, kind(now(l).fill), !!l.stroke, !!l.shadow, l.revealStyle, animated(l)], l ? 0 : kind(b.background), key && [app.key, Object.keys(key.values)], doc()?.boards.length, fonts.length])
+  const next = JSON.stringify([b.id, ls.map(l => l.id), l && [l.type, kind(now(l).fill), !!l.stroke, !!l.shadow, l.revealStyle, l.freezeAt !== null, animated(l)], l ? 0 : kind(b.background), key && [app.key, Object.keys(key.values)], doc()?.boards.length, fonts.length])
   if (next === shape) { for (const r of refreshers) r(); return }
   shape = next
   refreshers = []
@@ -197,8 +197,15 @@ function layerPanel(chosen: Layer[]): HTMLElement[] {
     })),
     l.revealStyle ? field('By', choice(['word', 'character', 'line'], () => first().revealUnit, v => set({ revealUnit: v }))) : null,
     l.revealStyle ? pct('Revealed %', 'reveal') : null))
+  const picture = one && (l.type === 'image' || l.type === 'video')
+  if (picture) {
+    const b = button('Crop', () => actions.crop())
+    refreshers.push(() => { b.textContent = app.cropping ? 'Done cropping' : 'Crop'; b.className = app.cropping ? 'primary' : '' })
+    b.title = 'Crop (C, or double-click the picture)'
+    out.push(section('Crop', pair(b, button('Reset', () => set({ crop: null }))), field('Animate', diamond('crop'))))
+  }
   if (media) out.push(section(l.type === 'video' ? 'Video' : 'Audio',
-    pair(field('From', number(() => first().trimStart, v => set({ trimStart: v }), { min: 0, step: 0.1 })), field('Speed', number(() => first().speed, v => set({ speed: v }), { min: 0.1, max: 10, step: 0.25 }))),
+    l.freezeAt !== null ? field('Frozen at', number(() => first().freezeAt ?? 0, v => set({ freezeAt: v }), { min: 0, step: 0.1 })) : pair(field('From', number(() => first().trimStart, v => set({ trimStart: v }), { min: 0, step: 0.1 })), field('Speed', number(() => first().speed, v => set({ speed: v }), { min: 0.1, max: 10, step: 0.25 }))),
     pct('Volume %', 'volume'), field('Muted', check(() => first().muted, v => set({ muted: v })))))
   if (visual) out.push(section('Look',
     pct('Opacity %', 'opacity'), num('Blur', 'blur', { min: 0 }),
@@ -219,7 +226,7 @@ function layerPanel(chosen: Layer[]): HTMLElement[] {
     pair(button('Duplicate', () => actions.duplicate()), button('Delete', () => actions.remove()))))
   return out.filter(x => x !== null)
 }
-export const actions = { duplicate() {}, remove() {} }
+export const actions = { duplicate() {}, remove() {}, crop() {} }
 
 // MARK: the board
 

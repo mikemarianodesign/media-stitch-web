@@ -18,6 +18,8 @@ export const app = {
   key: null as { layer: string; time: number } | null,
   /** The text layer being typed into. */
   editing: null as string | null,
+  /** The picture being cropped. */
+  cropping: null as string | null,
   guides: { x: null as number | null, y: null as number | null },
 }
 
@@ -54,7 +56,7 @@ export async function commit(edits: any[]): Promise<string[]> {
   if (!edits.length) { recompute(); return [] }
   // Things that make new ids are the server's to make; everything else shows at once, and stops
   // being added here in the same moment the server's copy arrives with it.
-  const entry = { tag: crypto.randomUUID(), edits: edits.filter(e => !['add', 'duplicate', 'addBoard'].includes(e.op)) }
+  const entry = { tag: crypto.randomUUID(), edits: edits.filter(e => !['add', 'duplicate', 'split', 'freeze', 'addBoard'].includes(e.op)) }
   sent.push(entry)
   recompute()
   try {
@@ -89,6 +91,7 @@ export function select(ids: string[], add = false) {
   if (add) for (const id of ids) app.selection.has(id) ? app.selection.delete(id) : app.selection.add(id)
   else app.selection = new Set(ids)
   app.key = null
+  if (app.cropping && !app.selection.has(app.cropping)) app.cropping = null
   changed()
 }
 
