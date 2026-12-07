@@ -1,52 +1,141 @@
-# Media Stitch Web
+<h1 align="center">Media Stitch Web</h1>
 
-A local tool for animated social posts and short video ads, made to be driven by an AI agent. You describe the post; the agent builds it while you watch in a browser tab; it exports an MP4. Your files stay in a folder on your computer.
+<p align="center"><b>Describe a video. Watch your AI agent build it. Export an MP4.</b></p>
 
-**This is a prototype.**
+<p align="center">A free, open source editor for reels, ads and animated posts that runs on your own computer.</p>
 
-## Run it
+<p align="center">
+  <a href="#get-started">Get started</a> ·
+  <a href="#what-to-ask-for">What to ask for</a> ·
+  <a href="#edit-it-yourself">Edit it yourself</a> ·
+  <a href="#questions">Questions</a>
+</p>
 
-Needs [Node](https://nodejs.org) 22.18 or later, and Chrome or Edge.
+> *Make a square post for Night Owl Coffee. They're now open till 2 am. Give it an owl.*
+
+![An agent building an animated owl poster, layer by layer, in the editor](docs/building.gif)
+
+- **Your agent does the work.** It makes layers, animates them, looks at the result and fixes what's wrong.
+- **You can step in any time.** It's a real editor with layers, a timeline and keyframes. You and the agent work on the same file, and everything can be undone.
+- **It knows what good looks like.** A guide to pacing, motion and layout is built in, and it critiques its own exports.
+- **It's yours.** No account, no upload, no watermark. Your videos are folders on your computer.
+
+> [!NOTE]
+> This is an early version. Expect rough edges, and please [report them](https://github.com/mikemarianodesign/media-stitch-web/issues).
+
+## Made with it
+
+<table>
+  <tr>
+    <td align="center" width="50%"><img src="docs/on-the-run.gif" width="225" alt="A vertical reel for a match-3 running game"></td>
+    <td align="center" width="50%"><img src="docs/night-owl.gif" width="400" alt="A square post with an animated owl: now open till 2 am"></td>
+  </tr>
+  <tr>
+    <td valign="top"><b>A game launch reel</b><br>Vertical, 24 seconds, from the game's own art and screen recordings. The first 10 are shown.</td>
+    <td valign="top"><b>A coffee shop post</b><br>Square, 6 seconds, with no pictures at all. Everything is drawn from shapes and text.</td>
+  </tr>
+</table>
+
+## Get started
+
+You need [Node.js](https://nodejs.org) 22.18 or later, Chrome or Edge, and an AI agent that can use MCP tools. These steps use [Claude Code](https://claude.com/claude-code).
+
+**1. Download it and start it**
 
 ```bash
+git clone https://github.com/mikemarianodesign/media-stitch-web.git
+cd media-stitch-web
 npm install
 npm start
 ```
 
-That opens the page. Leave the tab open, since it does all the drawing, and connect your agent:
+The editor opens in your browser. **Leave that tab open**, because it does all the drawing.
+
+**2. Connect your agent.** In a second terminal window:
 
 ```bash
-claude mcp add --transport http media-stitch-web http://localhost:47614/mcp
+claude mcp add --transport http --scope user media-stitch-web http://localhost:47614/mcp
 ```
 
-Then ask for something: "Make a 9:16 ad for my app from the recording in ~/Movies."
+**3. Ask for something**
 
-In Claude Code you can add the plugin instead, which connects it and adds a `reel` skill. Start `claude` in this folder and run these two:
+Start `claude` and type:
+
+> Use Media Stitch Web to make a square post that says "Hello, world". Make it bounce.
+
+It appears in the browser as it's made. When you like it, press **Export**. The MP4 is saved in `Media Stitch Web`, in your home folder.
+
+Next time, you only need `npm start`.
+
+<details>
+<summary><b>Using Cursor, VS Code or another agent</b></summary>
+
+Add this address as an HTTP MCP server in its settings:
+
+```
+http://localhost:47614/mcp
+```
+
+</details>
+
+<details>
+<summary><b>Optional: the Claude Code plugin</b></summary>
+
+Instead of step 2, the plugin connects the app and adds a `reel` skill, so you can say "make a reel" without naming the app. Start `claude` in the `media-stitch-web` folder and run:
 
 ```
 /plugin marketplace add ./
+```
+
+```
 /plugin install media-stitch-web@media-stitch-web
 ```
 
-## It knows how to make a reel
+</details>
 
-The know-how comes with the tools, so it works with any agent that speaks MCP:
+## What to ask for
 
-- **`guide`** has how to plan a reel, how to make it move, and how to judge it. The pages are in `src/server/guide`; edit them to change how your videos come out.
-- **`critique`** watches an export and hands the agent contact sheets, phone-size frames, the frames round each cut, and measurements: empty frames, still stretches, how long the end card holds, loudness. The agent scores it and fixes the worst three problems. It works on any video on your computer, so ask it to critique one you already have.
+Say where your files are, and your agent will use them.
 
-## Edit by hand
+**Make something**
 
-You and the agent work on the same file. Every change, yours or its, is one undo step.
+> Make a 15-second vertical ad for my app. The screen recordings are in ~/Movies/MyApp and the logo is on my Desktop.
 
-- **Zoom:** pinch, or hold ⌘ (Ctrl) and scroll. Scroll with two fingers to pan, hold Space and drag, or drag with the middle button.
-- **Layers:** on the left, the front one first. Drag to reorder, double-click to rename, and ⇧ or ⌘ to pick several. Layers not on screen at the playhead are dimmed. ⌘\ hides the panel.
-- **Panels:** drag the line between two panels to resize them, or the one beside the timeline's names. Double-click it to put it back.
-- **Properties:** drag a field's icon or letter sideways to change its number; ⇧ goes ten times faster. The diamond beside a value adds a keyframe.
-- **Canvas:** click to select, drag to move, pull a handle to resize or the knob to rotate. Double-click text to retype it, or a picture or video to crop it. Drop pictures, video and sound straight in. Hold ⌘ (Ctrl) while dragging to turn snapping off, and ⇧ to keep straight lines, proportions or 15° steps.
-- **Timeline:** drag a bar to move a layer in time, its ends to trim it, a diamond to move a keyframe, and a name to reorder. Double-click a name to change it.
-- **Animating:** turn on **Animate**, move the playhead, and change something: that becomes a keyframe. Or click the diamond beside a property. With Animate off, changing something animated moves its whole animation.
-- **Lock** a backdrop so you stop picking it up by accident.
+> Turn these three photos into a 10-second Instagram post announcing our summer sale.
+
+**Change it**
+
+> The headline is hard to read. Make it bigger and put something dark behind it.
+
+> Cut everything to the beat of ~/Music/track.wav.
+
+> Now make a 16:9 version for YouTube.
+
+**Make it better**
+
+> Critique the export and fix the three worst problems.
+
+That last one works on any short video you have, even if it was made somewhere else. Your agent looks at sheets of frames like this one, plus measurements like how long the end card holds and how loud the sound is:
+
+<img src="docs/critique.jpg" width="720" alt="A contact sheet: one frame for every second of a reel">
+
+## Edit it yourself
+
+![The editor: layers on the left, the board in the middle, properties on the right, and a timeline below](docs/editor.jpg)
+
+| To | Do this |
+|---|---|
+| **Add something** | Drop pictures, video or sound on the canvas, or press T for text, R for a rectangle, O for an ellipse |
+| **Move or resize it** | Drag it, or pull a handle. Use the round knob to rotate. |
+| **Change the words** | Double-click the text |
+| **Crop a picture or video** | Double-click it |
+| **Change when it appears** | Drag its bar in the timeline, or the bar's ends |
+| **Animate it** | Turn on **Animate**, move the playhead, then move or change something |
+| **Zoom** | Pinch, or hold ⌘ (Ctrl) and scroll |
+| **Pan** | Scroll with two fingers, or hold Space and drag |
+
+<details>
+<summary><b>All the keyboard shortcuts</b></summary>
 
 | Key | |
 |---|---|
@@ -60,30 +149,70 @@ You and the agent work on the same file. Every change, yours or its, is one undo
 | ⌘0, ⇧1, ⇧2 | Zoom to 100%, fit the board, fit the selection |
 | ⌘D, Delete | Duplicate, delete |
 | ⌘] and ⌘[ | Forward, backward |
+| ⌘\ | Hide or show the layers |
 | ⌘Z, ⇧⌘Z | Undo, redo |
 
-## Files
+On Windows and Linux, use Ctrl for ⌘ and Shift for ⇧.
 
-Files live in `~/Media Stitch Web`, each a folder with a `project.json` and its `media/`, so they work in Git. `npm start -- <folder>` uses another place. Put `.ttf` or `.otf` files in its `fonts/` folder to use them, by file name.
+</details>
 
-## How it fits together
+<details>
+<summary><b>More tips</b></summary>
 
-| | |
+- **Number fields:** drag the icon or letter sideways to change the number. ⇧ goes ten times faster.
+- **Keyframes:** the diamond beside a value adds one. With Animate off, changing something animated moves its whole animation.
+- **Snapping:** hold ⌘ (Ctrl) while dragging to turn it off. Hold ⇧ for straight lines, proportions or 15° steps.
+- **Layers:** the front one is first. Drag to reorder, double-click to rename, and ⇧ or ⌘ to pick several. Lock a backdrop so you stop picking it up by accident.
+- **Panels:** drag the line between two to resize them. Double-click it to put it back.
+
+</details>
+
+## Questions
+
+**Does it cost anything?** The app is free. Your AI agent may have its own cost.
+
+**Does it upload my files?** The app doesn't. Your agent sees screenshots of what it's making, and its provider handles those as it handles the rest of your chat.
+
+**Can I use it without an agent?** Yes. Everything in [Edit it yourself](#edit-it-yourself) works on its own.
+
+**How do I use my own font?** Put the `.ttf` or `.otf` file in `Media Stitch Web/fonts` in your home folder, and reload the page.
+
+**Can I change the style of what it makes?** Yes. The guide it follows is plain text in [`src/server/guide`](src/server/guide).
+
+**Can I keep my videos somewhere else?** Start it with a folder: `npm start -- ~/Documents/Videos`.
+
+**Is it safe to leave running?** Only your own computer can reach it, and it refuses requests from other web pages. It doesn't ask before letting an agent on your computer connect.
+
+### If something's not working
+
+| Problem | Try |
 |---|---|
-| `src/core` | The document, keyframes and edits. Pure, no browser; covered by `npm test`. An agent's edits and yours are the same commands (`edits.ts`). |
-| `src/render/skia.ts` | **The only thing that draws.** Canvas, screenshots and MP4 all call it, so they cannot disagree. |
-| `src/web` | The page: editor, timeline, decoding, MP4 encoding (WebCodecs, through Mediabunny). |
-| `src/server` | Files on disk, the MCP tools and the guide. |
-| `skills` | The Claude Code skill. It only points at the guide. |
-
-The server listens on 127.0.0.1 only and refuses requests from other web pages. It does not ask before letting an agent on your computer connect.
-
-Icons are [Material Symbols](https://fonts.google.com/icons) by Google, under the Apache License 2.0 (`src/web/icons/LICENSE`).
+| "Open http://localhost:47614 in Chrome first" | The browser tab was closed. Open that address again. |
+| The agent can't connect | Check that `npm start` is still running. In Claude Code, type `/mcp` to reconnect. |
+| "Port 47614 is taken" | It's probably already running. Look for the tab. |
+| "This browser cannot encode video" | Use Chrome or Edge. |
 
 ## Not here yet
 
-Frames and auto layout, a brand library, linked boards, chroma key, PNG export, emoji (no emoji font), and other browsers.
+Frames and auto layout, a brand library, linked boards, chroma key, PNG export, emoji, and other browsers.
+
+## For developers
+
+```bash
+npm run check   # types
+npm test        # tests
+```
+
+| | |
+|---|---|
+| `src/core` | The document, keyframes and edits. Pure, no browser. An agent's edits and yours are the same commands (`edits.ts`). |
+| `src/render/skia.ts` | **The only thing that draws.** Canvas, screenshots and MP4 all call it, so they can't disagree. |
+| `src/web` | The page: editor, timeline, decoding, critique, and MP4 encoding (WebCodecs, through [Mediabunny](https://mediabunny.dev)). |
+| `src/server` | Files on disk, the MCP tools and the guide. |
+| `skills` | The Claude Code skill. It only points at the guide. |
+
+Each video is a folder with a `project.json` and its `media/`, so it works in Git.
 
 ## License
 
-[MIT](LICENSE). The icons have their own: see above.
+[MIT](LICENSE). Icons are [Material Symbols](https://fonts.google.com/icons) by Google, under the [Apache License 2.0](src/web/icons/LICENSE). The On the Run art shown above belongs to its owner and isn't covered by the MIT license.
