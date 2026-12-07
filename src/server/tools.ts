@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { CATEGORIES, GOOGLE, findFonts } from '../core/google.ts'
 import { applyEdits, board, describe, insert, setProps } from '../core/edits.ts'
 import { newLayer, type Doc } from '../core/model.ts'
-import type { Page } from './page.ts'
+import { FORMATS, type Page } from './page.ts'
 import type { Settings } from './settings.ts'
 import type { Store } from './store.ts'
 import { TOPICS, guide, type Topic } from './guide.ts'
@@ -96,9 +96,9 @@ Each edit is one of:
 {op:"keyframe", layer, time, props, easing?, out?}
 {op:"clearKeyframes", layer, props?:[names]}  {op:"moveKey", layer, time, to}  {op:"deleteKey", layer, time}
 {op:"split", layer, time} cuts in two  {op:"freeze", layer, time, duration} holds a frame of a video, then carries on
-{op:"shift", layer, by} moves a layer and its keys in time  {op:"duplicate", layer}
+{op:"shift", layer, by} moves a layer and its keys in time  {op:"duplicate", layer, to?: board} copies it, to another board if you say
 {op:"delete", layer}  {op:"order", layer, to:"front"|"back"|"forward"|"backward"}
-{op:"board", board?, name?, duration?, background?, preset?}  {op:"addBoard", name, preset}  {op:"deleteBoard", board}
+{op:"board", board?, name?, duration?, background?, preset?}  {op:"addBoard", name, preset}  {op:"duplicateBoard", board, name?}  {op:"deleteBoard", board}
 layer is an id or a unique name, so a layer added earlier in the batch can be named later in it.
 Animatable props: frame, center, x, y, size, rotation, scale, opacity, blur, cornerRadius, fontSize, reveal, volume, fill, textColor, crop [x, y, width, height] in fractions of the picture (animate it for a push-in; null resets).
 Other props: name, hidden, locked (the person cannot pick it up on the canvas; lock backdrops and glows), start, end, anchor, blend (normal, multiply, screen, overlay, plus), stroke {color,width}, shadow {color,x,y,blur}, text, font (any Google Font by its exact name; see find_fonts), weight (100 to 900), align, lineHeight, letterSpacing (% of size), revealStyle, revealUnit, sizing (fill, fit), trimStart, speed, muted, freezeAt (source seconds).
@@ -136,8 +136,9 @@ fill and background are a hex colour or {colors:[...], stops?, angle (0 right, 9
   const report = (j: { id: string; path?: string; error?: string }) =>
     text(j.path ? `Exported to ${j.path}` : j.error ? `Export failed: ${j.error}` : `Still exporting. Call job_status {"job":"${j.id}"}`)
 
-  tool('export', 'Export a board as an MP4. A long one replies with a job id. Give a name to keep the last export, such as "Launch v2".', { board: boardRef, name: z.string().optional() }, async a =>
-    [report(await page.wait(page.export(doc(), store.project!, board(doc(), a.board), a.name), 45))])
+  tool('export', 'Export a board as an MP4, or one moment of it as a PNG or JPEG. A long one replies with a job id. Give a name to keep the last export, such as "Launch v2".',
+    { board: boardRef, name: z.string().optional(), format: z.enum(FORMATS).optional().describe('Default mp4.'), time: z.number().min(0).optional().describe('For a picture: seconds. Default: the board\'s last moment.'), scale: z.number().min(0.25).max(3).optional().describe('For a picture: 2 is twice the pixels. Default 1.') }, async a =>
+      [report(await page.wait(page.export(doc(), store.project!, board(doc(), a.board), a), 45))])
 
   tool('job_status', 'Wait for an export.', { job: z.string() }, async a => [report(await page.wait(a.job, 45))])
 

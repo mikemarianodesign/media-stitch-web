@@ -139,6 +139,19 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     if (r.outcomes.some(o => o.ok)) { const saved = store.change(r.doc); page.show(undefined, tag); await saved }
     return sendJSON(res, 200, { rev: store.rev, outcomes: r.outcomes })
   }
+  if (path === '/api/paste' && post) {
+    const { to, board: on, clip } = await json(req)
+    if (!store.doc || to !== store.project) return sendJSON(res, 409, { error: 'Another file is open now' })
+    const layers: any[] = (clip.kind === 'board' ? clip.board?.layers : clip.layers) ?? []
+    await store.borrow(clip.project, layers.flatMap(l => typeof l?.media === 'string' ? [l.media] : []))
+    if (to !== store.project) return sendJSON(res, 409, { error: 'Another file is open now' })
+    const r = applyEdits(store.doc, [clip.kind === 'board' ? { op: 'pasteBoard', board: on, data: clip.board } : { op: 'paste', board: on, layers }]), [o] = r.outcomes
+    if (!o?.ok) return sendJSON(res, 400, { error: o?.message.replace(/^\d+: /, '') })
+    const saved = store.change(r.doc)
+    page.show()
+    await saved
+    return sendJSON(res, 200, { rev: store.rev, ids: o.ids })
+  }
   if (path === '/api/files') return sendJSON(res, 200, await store.list())
   const q = new URL(req.url!, address).searchParams
   if (path === '/api/browse') return sendJSON(res, 200, { folder: store.root, open: store.project, files: await store.details() })
@@ -166,7 +179,8 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   }
   if (path === '/api/export' && post) {
     if (!store.doc) return sendJSON(res, 400, { error: 'No file is open' })
-    const j = await page.wait(page.export(store.doc, store.project!, board(store.doc, (await json(req)).board)), 3600)
+    const m = await json(req)
+    const j = await page.wait(page.export(store.doc, store.project!, board(store.doc, m.board), { format: m.format, time: m.time }), 3600)
     return sendJSON(res, 200, { path: j.path, error: j.error })
   }
   if (path.startsWith('/api/result/') && post)

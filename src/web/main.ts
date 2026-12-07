@@ -1,8 +1,9 @@
 import CanvasKitInit, { type CanvasKit, type Surface } from 'canvaskit-wasm'
 import wasm from 'canvaskit-wasm/bin/canvaskit.wasm?url'
 import { quantize } from '../core/keyframes.ts'
-import { PRESETS, isVisible, layerEnd, sourceTime, type Board, type Doc } from '../core/model.ts'
+import { PRESETS, isVisible, layerEnd, moves, sourceTime, type Board, type Doc } from '../core/model.ts'
 import { Renderer } from '../render/skia.ts'
+import { copyBoard, pasteAnimation, startClipboard } from './clipboard.ts'
 import { crop, finishTyping, overlay, point, startEditing, type } from './edit.ts'
 import { icon, setIcon } from './icons.ts'
 import { actions, inspector } from './inspector.ts'
@@ -10,14 +11,14 @@ import { haveAll, loadFonts } from './fonts.ts'
 import { layers, startLayers, toggleLayers } from './layers.ts'
 import { Media, clips } from './media.ts'
 import { critique } from './critique.ts'
-import { exportVideo, screenshot } from './output.ts'
+import { exportVideo, picture, screenshot } from './output.ts'
 import { fitBoard, place, startView, view, spaceDown, startSpace, zoomKey } from './view.ts'
 import { startPanes } from './panes.ts'
 import { app, arrived, board, change, changed, commit, doc, now, onChange, post, select, selected } from './state.ts'
 import { startTimeline, timeline } from './timeline.ts'
 import { addFonts, isFont, showSettings, startSettings } from './settings.ts'
 import { filesChanged, showFiles, startFiles } from './files.ts'
-import { $, toast, topmost } from './ui.ts'
+import { $, attempt, menu, toast, topmost } from './ui.ts'
 
 const ck: CanvasKit = await CanvasKitInit({ locateFile: () => wasm })
 const renderer = new Renderer(ck)
@@ -139,14 +140,22 @@ function pause() {
 
 // MARK: panel
 
+const go = (id: string) => { pause(); finishTyping(); app.boardID = id; app.time = 0; frames = new Map(); select([]); fitBoard(); settle() }
+function boardMenu(id: string, under: HTMLElement) {
+  if (id !== board()?.id) go(id)
+  menu(under, [
+    ['content_copy', 'Copy', () => copyBoard()],
+    ['dashboard', 'Duplicate', async () => { const [made] = await commit([{ op: 'duplicateBoard', board: id }]); if (made) go(made) }],
+    ...(doc()!.boards.length > 1 ? [null, ['delete', 'Delete', () => { commit([{ op: 'deleteBoard', board: id }]); toast('Deleted the board. Undo brings it back.') }, true] as [string, string, () => void, boolean]] : []),
+  ])
+}
 function boards() {
   const d = doc(), b = board()
-  const go = (id: string) => { pause(); app.boardID = id; app.time = 0; frames = new Map(); select([]); fitBoard(); settle() }
   const tab = (text: string, run: () => void) => { const el = document.createElement('button'); el.textContent = text; el.onclick = run; return el }
   const key = JSON.stringify([d?.boards.map(x => [x.id, x.name]), b?.id])
   if ($('boards').dataset.key === key) return
   $('boards').dataset.key = key
-  $('boards').replaceChildren(...(d ? [...d.boards.map(x => { const el = tab(x.name, () => go(x.id)); el.ariaPressed = String(x.id === b?.id); return el }),
+  $('boards').replaceChildren(...(d ? [...d.boards.map(x => { const el = tab(x.name, () => go(x.id)); el.ariaPressed = String(x.id === b?.id); el.oncontextmenu = e => { e.preventDefault(); boardMenu(x.id, el) }; return el }),
     Object.assign(tab('', async () => {
       const now = board()!, preset = Object.entries(PRESETS).find(([, [w, h]]) => w === now.width && h === now.height)?.[0] ?? '9:16'
       const [id] = await commit([{ op: 'addBoard', preset }])
@@ -213,15 +222,15 @@ $('newfile').addEventListener('close', () => {
 
 // MARK: making and changing
 
-async function add(kind: string) {
+async function add(kind: string, text?: string) {
   const b = board(); if (!b) return
   pause(); finishTyping()
   const w = b.width, frame = kind === 'text' ? [w * 0.1, b.height / 2 - 100, w * 0.8, 200] : [w / 2 - 200, b.height / 2 - 200, 400, 400]
-  const [id] = await commit([{ op: 'add', type: kind, board: b.id, props: { frame, ...(kind === 'text' ? { fontSize: 110, font: 'Space Grotesk', textColor: ink(b) } : {}) } }])
+  const [id] = await commit([{ op: 'add', type: kind, board: b.id, props: { frame, ...(kind === 'text' ? { fontSize: 110, font: 'Space Grotesk', textColor: ink(b), ...(text ? { text } : {}) } : {}) } }])
   if (!id) return
   select([id])
   const l = selected()[0]
-  if (l?.type === 'text') type(l)
+  if (l?.type === 'text' && !text) type(l)
 }
 /** New words must be readable on the background they land on. */
 function ink(b: Board): string {
@@ -285,12 +294,28 @@ $('play').onclick = () => (app.playing ? pause() : play())
 $('record').onclick = () => { app.recording = !app.recording; changed() }
 $('undo').onclick = () => post('/api/undo')
 $('redo').onclick = () => post('/api/redo')
-$('export').onclick = async () => {
+$('export').onclick = () => {
   const b = board(); if (!b) return
   finishTyping()
+  const all = doc()!.boards, when = moves(b) ? ` at ${app.time.toFixed(2)} s` : ''
+  menu($('export'), [
+    ['movie', 'Video (MP4)', () => output([[b, {}]])],
+    null,
+    ['image', `Picture${when} (PNG)`, () => output([[b, { format: 'png', time: app.time }]])],
+    ['image', `Picture${when} (JPEG)`, () => output([[b, { format: 'jpg', time: app.time }]])],
+    // Another board has no playhead; its last moment is the finished design.
+    ...(all.length > 1 ? [['dashboard', `All ${all.length} boards as pictures (PNG)`, () => output(all.map(b => [b, { format: 'png' }]))] as [string, string, () => void]] : []),
+  ])
+}
+async function output(list: [Board, object][]) {
   toast('Exporting…', true)
-  const j = await post('/api/export', { board: b.id }).catch(e => ({ error: e.message }))
-  toast(j.error ?? `Saved ${j.path}`)
+  const made: string[] = []
+  for (const [b, o] of list) {
+    const j = await post('/api/export', { board: b.id, ...o }).catch(e => ({ error: e.message }))
+    if (j.error) return toast(j.error)
+    made.push(j.path)
+  }
+  toast(made.length === 1 ? `Saved ${made[0]}` : `Saved ${made.length} pictures in ${made[0]!.replace(/[/\\][^/\\]+$/, '')}`)
 }
 
 startSpace(() => app.playing ? pause() : play())
@@ -304,6 +329,8 @@ addEventListener('keydown', e => {
   if (mod && key === 'z') return run(() => post(e.shiftKey ? '/api/redo' : '/api/undo'))
   if (mod && key === 'o') return run(showFiles)
   if (mod && key === ',') return run(() => showSettings())
+  // ⌥ turns the letter into another one.
+  if (mod && e.altKey && e.code === 'KeyV') return run(() => attempt(pasteAnimation))
   if (mod && key === 'd') return run(actions.duplicate)
   if (mod && key === 'a') return run(() => select((board()?.layers ?? []).filter(l => !l.locked).map(l => l.id)))
   if (mod && (key === ']' || key === '[')) return run(() => { commit(selected().map(l => ({ op: 'order', layer: l.id, to: key === ']' ? 'forward' : 'backward' }))) })
@@ -326,6 +353,7 @@ addEventListener('keydown', e => {
   if (kind && !e.repeat) run(() => add(kind))
 })
 startEditing(pause)
+startClipboard({ pause, remove: () => actions.remove(), goTo: go, bring, write: text => add('text', text) })
 startLayers(pause)
 startPanes()
 startView(() => { draw(); overlay() })
@@ -367,6 +395,8 @@ async function job(m: any) {
     await haveAll([b])
     if (m.kind === 'screenshot') {
       await post(`/api/result/${m.id}`, await screenshot(renderer, media, b, m.times, m.width))
+    } else if (m.kind === 'picture') {
+      await fetch(`/api/result/${m.id}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: await picture(renderer, media, b, m.time, m.format, m.scale) })
     } else {
       pause()
       const mp4 = await exportVideo(renderer, media, b, f => toast(`Exporting ${b.name}: ${Math.round(f * 100)}%`, true))

@@ -66,14 +66,14 @@ export async function commit(edits: any[]): Promise<string[]> {
   if (!edits.length) { recompute(); return [] }
   // Things that make new ids are the server's to make; everything else shows at once, and stops
   // being added here in the same moment the server's copy arrives with it.
-  const entry = { tag: crypto.randomUUID(), edits: edits.filter(e => !['add', 'duplicate', 'split', 'freeze', 'addBoard'].includes(e.op)) }
+  const entry = { tag: crypto.randomUUID(), edits: edits.filter(e => !['add', 'duplicate', 'split', 'freeze', 'addBoard', 'duplicateBoard'].includes(e.op)) }
   sent.push(entry)
   recompute()
   try {
     const r = await post('/api/edits', { edits, project: app.project, tag: entry.tag })
     const bad = r.outcomes.filter((o: any) => !o.ok)
     if (bad.length) say(bad[0].message.replace(/^\d+: /, ''))
-    if (app.rev < r.rev) await new Promise<void>(go => { waiting.push({ rev: r.rev, go }); setTimeout(go, 2000) })
+    await arrival(r.rev)
     return r.outcomes.flatMap((o: any) => (o.ok && o.id ? [o.id] : []))
   } catch (e) {
     say((e as Error).message)
@@ -81,6 +81,11 @@ export async function commit(edits: any[]): Promise<string[]> {
   } finally {
     if (sent.includes(entry)) { sent = sent.filter(s => s !== entry); recompute() }
   }
+}
+
+/** When the page has caught up with a change the server has made. */
+export async function arrival(rev: number) {
+  if (app.rev < rev) await new Promise<void>(go => { waiting.push({ rev, go }); setTimeout(go, 2000) })
 }
 
 export async function post(path: string, body: unknown = {}): Promise<any> {

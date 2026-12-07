@@ -64,7 +64,7 @@ Start `claude` and type:
 
 > Use Media Stitch Web to make a square post that says "Hello, world". Make it bounce.
 
-It appears in the browser as it's made. When you like it, press **Export**. The MP4 is saved in `Media Stitch Web`, in your home folder.
+It appears in the browser as it's made. When you like it, press **Export** and choose a video or a picture. It's saved in `Media Stitch Web`, in your home folder.
 
 Next time, you only need `npm start`.
 
@@ -131,6 +131,8 @@ That last one works on any short video you have, even if it was made somewhere e
 | **Change the words** | Double-click the text |
 | **Crop a picture or video** | Double-click it |
 | **Change when it appears** | Drag its bar in the timeline, or the bar's ends |
+| **Copy it to another board or file** | ⌘C, go there, ⌘V |
+| **Save a still picture** | Move the playhead, then **Export** > **Picture** |
 | **Animate it** | Turn on **Animate**, move the playhead, then move or change something |
 | **Zoom** | Pinch, or hold ⌘ (Ctrl) and scroll |
 | **Pan** | Scroll with two fingers, or hold Space and drag |
@@ -148,6 +150,8 @@ That last one works on any short video you have, even if it was made somewhere e
 | C | Crop |
 | ⌘+ and ⌘− | Zoom in, out |
 | ⌘0, ⇧1, ⇧2 | Zoom to 100%, fit the board, fit the selection |
+| ⌘C, ⌘X, ⌘V | Copy, cut, paste layers or a keyframe. With nothing selected, copies the board. |
+| ⌥⌘V | Give the selected layers the animation of the one you copied |
 | ⌘D, Delete | Duplicate, delete |
 | ⌘] and ⌘[ | Forward, backward |
 | ⌘\ | Hide or show the layers |
@@ -155,7 +159,7 @@ That last one works on any short video you have, even if it was made somewhere e
 | ⌘O | All files |
 | ⌘, | Settings |
 
-On Windows and Linux, use Ctrl for ⌘ and Shift for ⇧.
+On Windows and Linux, use Ctrl for ⌘, Alt for ⌥ and Shift for ⇧.
 
 </details>
 
@@ -165,6 +169,8 @@ On Windows and Linux, use Ctrl for ⌘ and Shift for ⇧.
 - **Number fields:** drag the icon or letter sideways to change the number. ⇧ goes ten times faster.
 - **Keyframes:** the diamond beside a value adds one. With Animate off, changing something animated moves its whole animation.
 - **Snapping:** hold ⌘ (Ctrl) while dragging to turn it off. Hold ⇧ for straight lines, proportions or 15° steps.
+- **Pasting:** pictures and words from other apps paste too.
+- **Boards:** right-click a board's tab to copy, duplicate or delete it.
 - **Layers:** the front one is first. Drag to reorder, double-click to rename, and ⇧ or ⌘ to pick several. Lock a backdrop so you stop picking it up by accident.
 - **Panels:** drag the line between two to resize them. Double-click it to put it back.
 
@@ -209,7 +215,7 @@ Settings also has the default shape for new files, your fonts, and a switch to k
 
 ## Not here yet
 
-Frames and auto layout, a brand library, linked boards, chroma key, PNG export, emoji, and other browsers.
+Frames and auto layout, a brand library, linked boards, chroma key, emoji, and other browsers.
 
 ## For developers
 

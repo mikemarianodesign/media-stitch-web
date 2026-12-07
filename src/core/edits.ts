@@ -4,11 +4,12 @@
 import { animated, quantize, resolve, setKey, valueAt } from './keyframes.ts'
 import { BLENDS, FPS, PRESETS, layerEnd, newID, sourceTime, newBoard, newLayer, type Animatable, type Board, type Doc, type Easing, type Fill, type Layer, type LayerType, type Prop, type Reveal } from './model.ts'
 
-export interface Outcome { ok: boolean; message: string; id?: string }
+export interface Outcome { ok: boolean; message: string; id?: string; ids?: string[] }
 class Refusal extends Error {}
 const refuse = (why: string): never => { throw new Refusal(why) }
 
 const MAX_EDITS = 500
+const EASINGS: readonly Easing[] = ['linear', 'ease', 'snap', 'overshoot', 'bounce', 'elastic', 'hold']
 
 export function applyEdits(doc: Doc, edits: any[]): { doc: Doc; outcomes: Outcome[] } {
   let current = doc
@@ -19,7 +20,7 @@ export function applyEdits(doc: Doc, edits: any[]): { doc: Doc; outcomes: Outcom
     try {
       const r = perform(copy, e ?? {})
       current = copy
-      outcomes.push({ ok: true, message: `${i}: ${e.op} ${r.message}`, id: r.id })
+      outcomes.push({ ok: true, message: `${i}: ${e.op} ${r.message}`, id: r.id, ids: r.ids })
     } catch (err) {
       if (!(err instanceof Refusal)) throw err
       outcomes.push({ ok: false, message: `${i}: ${e?.op} refused: ${err.message}` })
@@ -29,7 +30,7 @@ export function applyEdits(doc: Doc, edits: any[]): { doc: Doc; outcomes: Outcom
   return { doc: current, outcomes }
 }
 
-function perform(doc: Doc, e: any): { message: string; id?: string } {
+function perform(doc: Doc, e: any): { message: string; id?: string; ids?: string[] } {
   switch (e.op) {
     case 'add': {
       const b = board(doc, e.board)
@@ -94,6 +95,10 @@ function perform(doc: Doc, e: any): { message: string; id?: string } {
       const { b, l } = layer(doc, e)
       const copy = structuredClone(l)
       copy.id = newID()
+      if (e.to !== undefined) {
+        const to = board(doc, e.to)
+        if (to !== b) { paste(to, [copy]); return { message: `${copy.id} on ${to.name}`, id: copy.id } }
+      }
       copy.name = `${l.name} copy`
       const [x, y] = l.center
       copy.center = [x + 40, y + 40]
@@ -173,6 +178,26 @@ function perform(doc: Doc, e: any): { message: string; id?: string } {
       doc.boards.push(b)
       return { message: `${b.name} ${b.id}`, id: b.id }
     }
+    case 'paste': {
+      const b = board(doc, e.board), ls = list(e.layers).map(l => revive(l, b))
+      if (!ls.length) refuse('nothing to paste')
+      paste(b, ls)
+      return { message: ls.map(l => l.id).join(', '), ids: ls.map(l => l.id) }
+    }
+    case 'pasteBoard': case 'duplicateBoard': {
+      const from = e.op === 'duplicateBoard' ? board(doc, e.board) : e.data ?? {}, b = newBoard()
+      b.width = Math.round(clamp(num(from.width, 'width'), 16, 4096))
+      b.height = Math.round(clamp(num(from.height, 'height'), 16, 4096))
+      b.duration = quantize(clamp(num(from.duration, 'duration'), 0.1, 600))
+      b.background = fill(from.background)
+      b.layers = list(from.layers).map(l => revive(l, b))
+      const name = str(e.name ?? from.name, 'name'), used = new Set(doc.boards.map(b => b.name)), stem = name.replace(/ \d+$/, '')
+      b.name = name
+      for (let n = 2; used.has(b.name); n++) b.name = `${stem} ${n}`
+      const after = e.op === 'duplicateBoard' ? from : e.board === undefined ? doc.boards.at(-1) : board(doc, e.board)
+      doc.boards.splice(doc.boards.indexOf(after) + 1, 0, b)
+      return { message: `${b.name} ${b.id}`, id: b.id, ids: [b.id] }
+    }
     case 'deleteBoard': {
       if (doc.boards.length < 2) refuse('a file keeps at least one board')
       const b = board(doc, e.board)
@@ -180,7 +205,7 @@ function perform(doc: Doc, e: any): { message: string; id?: string } {
       return { message: b.name }
     }
   }
-  return refuse('unknown op; one of add, set, keyframe, animate, clearKeyframes, moveKey, deleteKey, easeKey, split, freeze, shift, duplicate, delete, order, board, addBoard, deleteBoard')
+  return refuse('unknown op; one of add, set, keyframe, animate, clearKeyframes, moveKey, deleteKey, easeKey, split, freeze, shift, duplicate, delete, order, board, addBoard, duplicateBoard, deleteBoard')
 }
 
 /** `under` a layer, `to: "back"`, or on top. */
@@ -188,6 +213,50 @@ export function insert(b: Board, l: Layer, e: any) {
   let i = e.to === 'back' ? 0 : b.layers.length
   if (e.under) i = b.layers.indexOf(findLayer(b, e.under) ?? refuse(`no layer ${e.under}`))
   b.layers.splice(i, 0, l)
+}
+
+const list = (v: any): any[] => Array.isArray(v) && v.length <= 1000 ? v : refuse('layers: a list')
+
+/** A layer off the clipboard, which anything may have written: every value is checked as an edit's would be. */
+function revive(raw: any, b: Board): Layer {
+  const type = oneOf(raw?.type, ['text', 'rectangle', 'ellipse', 'image', 'video', 'audio'] as const, 'type')
+  const l = newLayer(type, b), { id, type: _, keys, media, mediaDuration, mediaSize, ...props } = raw
+  if (type === 'image' || type === 'video' || type === 'audio') {
+    if (typeof media !== 'string' || !isMediaName(media)) refuse('media: a file name')
+    l.media = media
+    l.mediaDuration = num(mediaDuration, 'mediaDuration')
+    l.mediaSize = nums(mediaSize, 2, 'mediaSize') as [number, number]
+  }
+  setProps(l, props, 0)
+  for (const k of list(keys ?? [])) setKey(l, time(k?.time, 'time'), keyValues(l, k.values ?? {}, 0), { in: oneOf(k.in, EASINGS, 'in'), out: oneOf(k.out, EASINGS, 'out') })
+  return l
+}
+export const isMediaName = (s: string) => /^[^/\\\0]+$/.test(s) && !s.startsWith('.')
+
+/** On top, where they were; or beside, if that would hide them exactly behind what they are copies of. */
+function paste(b: Board, ls: Layer[]) {
+  const move = (dx: number, dy: number) => {
+    for (const l of ls) {
+      l.center = [l.center[0] + dx, l.center[1] + dy]
+      for (const k of l.keys) if (k.values.center) k.values.center = [k.values.center[0] + dx, k.values.center[1] + dy]
+    }
+  }
+  const seen = ls.filter(l => l.type !== 'audio'), at = (l: Layer) => valueAt(l, 'center', l.start)
+  const on = ([x, y]: [number, number]) => x >= 0 && x <= b.width && y >= 0 && y <= b.height
+  if (seen.length) {
+    // A bigger board's corner may be nowhere on this one.
+    const xs = seen.map(l => at(l)[0]), ys = seen.map(l => at(l)[1]), mid = (v: number[]) => (Math.min(...v) + Math.max(...v)) / 2
+    if (!seen.some(l => on(l.center) || l.keys.some(k => k.values.center && on(k.values.center)))) move(b.width / 2 - mid(xs), b.height / 2 - mid(ys))
+    const same = (a: Layer, x: Layer) => a.type === x.type && a.name === x.name && a.start === x.start && Math.hypot(at(a)[0] - at(x)[0], at(a)[1] - at(x)[1]) < 1
+    for (let n = 0; n < 20 && seen.every(l => b.layers.some(x => same(x, l))); n++) move(40, 40)
+  }
+  // Something that begins after a shorter board is over would never be seen.
+  for (const l of ls) if (l.start >= b.duration - 1 / FPS) {
+    for (const k of l.keys) k.time = Math.max(quantize(k.time - l.start), 0)
+    if (l.end !== null) l.end = quantize(l.end - l.start)
+    l.start = 0
+  }
+  b.layers.push(...ls)
 }
 
 /** Two whole layers: each can be trimmed back over the cut. The first keeps its id. */

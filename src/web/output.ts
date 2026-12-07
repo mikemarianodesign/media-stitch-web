@@ -31,6 +31,16 @@ export async function screenshot(r: Renderer, media: Media, board: Board, times:
   return { images, warnings: warnings(r, board, times) }
 }
 
+/** One moment, as a file. */
+export async function picture(r: Renderer, media: Media, board: Board, t: number, format: 'png' | 'jpg', scale: number): Promise<Blob> {
+  await media.loadImages(board)
+  const frames = await media.framesAt(board, t)
+  r.drawBoard(sized(r, Math.round(board.width * scale), Math.round(board.height * scale)), board, t, media.assets(frames), scale)
+  const blob = await new Promise<Blob | null>(ok => canvas.toBlob(ok, format === 'png' ? 'image/png' : 'image/jpeg', 0.95))
+  if (!blob) throw new Error('This browser could not make the picture')
+  return blob
+}
+
 /** What a picture may not make obvious: words bigger than their box, and fonts that are not here. */
 function warnings(r: Renderer, board: Board, times: number[]): string[] {
   const out = new Set<string>()

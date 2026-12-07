@@ -1,4 +1,4 @@
-export const instructions = `Media Stitch Web makes animated social posts and short video ads: boards of layers, keyframed over time, exported as MP4. These tools drive a tool running on the person's own computer. They watch in a browser tab; each apply_edits call is ONE undo step for them. They can edit by hand too, so call get_document again before changing something you have not looked at lately, and keep what they changed.
+export const instructions = `Media Stitch Web makes animated social posts and short video ads: boards of layers, keyframed over time, exported as MP4, or as a still PNG or JPEG. These tools drive a tool running on the person's own computer. They watch in a browser tab; each apply_edits call is ONE undo step for them. They can edit by hand too, so call get_document again before changing something you have not looked at lately, and keep what they changed.
 
 To make a reel, ad or launch video, FIRST call guide with topic reel. After every export, call critique and guide with topic critique.
 

@@ -136,6 +136,9 @@ export function isVisible(l: Layer, board: Board, t: number): boolean {
   return t < end - 1e-6 || end >= board.duration - 1e-6
 }
 
+/** Whether a still of it would leave something out. */
+export const moves = (b: Board) => b.layers.some(l => !l.hidden && (l.keys.length > 0 || l.type === 'video' || l.type === 'audio' || l.start > 0 || layerEnd(l, b) < b.duration))
+
 /** Where in its own footage a clip is at a moment on the board. Canvas and export both ask this. */
 export const sourceTime = (l: Layer, t: number) =>
   Math.min(Math.max(l.freezeAt ?? l.trimStart + (t - l.start) * l.speed, 0), Math.max(l.mediaDuration - 0.01, 0))

@@ -129,12 +129,13 @@ async function cleanUp(f: File) {
   await attempt(async () => { const r = await act({ do: 'cleanUp', name: f.name }); await refresh(); toast(`Moved ${size(r.size)} to the ${bin}`) })
 }
 
+const still = (name: string) => !name.endsWith('.mp4')
 function exports(f: File) {
   const d = el('dialog', { className: 'wide' }), list = el('div', { className: 'list' })
   const fill = () => list.replaceChildren(...f.exports.map(e => {
     const url = `/exports/${encodeURIComponent(f.name)}/${encodeURIComponent(e.name)}`
-    return el('div', {}, icon('movie'), el('span', {}, el('b', { textContent: e.name }), el('small', { textContent: `${size(e.size)} · ${ago(e.modified)}` })),
-      iconButton('play_circle', 'Play', () => watch(url)),
+    return el('div', {}, icon(still(e.name) ? 'image' : 'movie'), el('span', {}, el('b', { textContent: e.name }), el('small', { textContent: `${size(e.size)} · ${ago(e.modified)}` })),
+      iconButton(still(e.name) ? 'visibility' : 'play_circle', still(e.name) ? 'Look' : 'Play', () => watch(url)),
       iconButton('folder_open', finder, () => attempt(() => act({ do: 'reveal', name: f.name, export: e.name }))),
       iconButton('delete', `Move to ${bin}`, () => attempt(async () => {
         await act({ do: 'trashExport', name: f.name, export: e.name })
@@ -145,7 +146,7 @@ function exports(f: File) {
   }))
   /** A name may be used again for a newer video, so it is never taken from the browser's memory. */
   const watch = (url: string) => {
-    const p = el('dialog', { className: 'player' }, el('video', { src: `${url}?${Date.now()}`, controls: true, autoplay: true }))
+    const p = el('dialog', { className: 'player' }, still(url) ? el('img', { src: `${url}?${Date.now()}`, alt: '' }) : el('video', { src: `${url}?${Date.now()}`, controls: true, autoplay: true }))
     p.onclick = e => { if (e.target === p) p.close() }
     p.onclose = () => p.remove()
     document.body.append(p)

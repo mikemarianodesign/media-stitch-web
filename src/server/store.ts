@@ -6,6 +6,7 @@ import { basename, extname, join } from 'node:path'
 import { imageSizeFromFile } from 'image-size/fromFile'
 import { ALL_FORMATS, FilePathSource, Input } from 'mediabunny'
 import moveToTrash from 'trash'
+import { isMediaName } from '../core/edits.ts'
 import { decode, newDoc, type Doc } from '../core/model.ts'
 
 const KINDS: Record<string, 'image' | 'video' | 'audio'> = {
@@ -13,6 +14,8 @@ const KINDS: Record<string, 'image' | 'video' | 'audio'> = {
   '.mp4': 'video', '.mov': 'video', '.m4v': 'video', '.webm': 'video',
   '.mp3': 'audio', '.wav': 'audio', '.m4a': 'audio', '.aac': 'audio',
 }
+
+const EXPORT = /.\.(mp4|png|jpg)$/
 
 export class Store {
   root: string
@@ -151,7 +154,7 @@ export class Store {
       return {
         ...f, ...(b ? { width: b.width, height: b.height, duration: b.duration, unused: total(await this.unused(f.name)) } : trouble),
         size: found.reduce((s, p) => s + total(p), 0),
-        exports: found[2]!.filter(e => e.name.endsWith('.mp4')).map(e => ({ name: e.name, size: e.size, modified: new Date(e.at).toISOString() })).sort((a, b) => b.modified.localeCompare(a.modified)),
+        exports: found[2]!.filter(e => EXPORT.test(e.name)).map(e => ({ name: e.name, size: e.size, modified: new Date(e.at).toISOString() })).sort((a, b) => b.modified.localeCompare(a.modified)),
         thumbnail: thumb && thumb.mtime.toISOString() >= f.modified ? thumb.mtimeMs : null,
       }
     }))
@@ -203,7 +206,7 @@ export class Store {
   }
 
   exportPath(project: string, file: string) {
-    if (!/^[^/\\\0]+\.mp4$/.test(file)) throw new Error('No such export')
+    if (!/^[^/\\\0]+$/.test(file) || !EXPORT.test(file)) throw new Error('No such export')
     return join(this.dir(project), 'exports', file)
   }
   async trashExport(project: string, file: string) {
@@ -242,6 +245,17 @@ export class Store {
     return { kind, file, ...info }
   }
 
+  /** Bring what pasted layers show over from the file they were copied in. */
+  async borrow(from: string, media: string[]) {
+    const to = join(this.dir(this.project!), 'media'), source = join(this.dir(from), 'media')
+    await mkdir(to, { recursive: true })
+    for (const m of new Set(media)) {
+      if (!isMediaName(m)) throw new Error('That is not a usable file name')
+      if (await stat(join(to, m)).catch(() => null)) continue
+      await copyFile(join(source, m), join(to, m), constants.COPYFILE_FICLONE).catch(() => { throw new Error(`${m.replace(/^[0-9a-f]{8}-/, '')} is no longer in ${from}`) })
+    }
+  }
+
   async lastExport(): Promise<string | null> {
     if (!this.project) return null
     const dir = join(this.dir(this.project), 'exports')
@@ -249,10 +263,10 @@ export class Store {
     return found[0] ? join(dir, found[0].name) : null
   }
 
-  async writeExport(project: string, name: string, data: Uint8Array) {
+  async writeExport(project: string, name: string, data: Uint8Array, format = 'mp4') {
     const dir = join(this.dir(project), 'exports')
     await mkdir(dir, { recursive: true })
-    const path = join(dir, name.replace(/[/\\\0]/g, '-') + '.mp4')
+    const path = join(dir, name.replace(/[/\\\0]/g, '-') + '.' + format)
     await writeFile(path, data)
     return path
   }

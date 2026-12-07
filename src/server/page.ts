@@ -1,9 +1,11 @@
 // The browser tab. It does all the drawing; the server asks and it posts back.
 
 import type { ServerResponse } from 'node:http'
-import { newID, type Board, type Doc } from '../core/model.ts'
+import { moves, newID, type Board, type Doc } from '../core/model.ts'
 import type { Store } from './store.ts'
 
+export const FORMATS = ['mp4', 'png', 'jpg'] as const
+export interface Output { name?: string; format?: (typeof FORMATS)[number]; time?: number; scale?: number }
 interface Job { id: string; path?: string; error?: string; done: Promise<unknown> }
 
 export class Page {
@@ -50,7 +52,7 @@ export class Page {
     const w = this.waiting.get(id)
     if (!w) return false
     this.waiting.delete(id)
-    if (type.startsWith('video/')) w.ok(body)
+    if (!type.startsWith('application/json')) w.ok(body)
     else {
       const j = JSON.parse(body.toString())
       j.error ? w.fail(new Error(j.error)) : w.ok(j)
@@ -69,11 +71,15 @@ export class Page {
     return this.ask({ kind: 'critique', url: `/api/watch/${key}`, hits }, 180).finally(() => this.watching.delete(key))
   }
 
-  export(doc: Doc, project: string, board: Board, as?: string): string {
+  export(doc: Doc, project: string, board: Board, o: Output = {}): string {
+    const format = o.format ?? 'mp4', time = Math.min(o.time ?? board.duration, board.duration)
+    if (!FORMATS.includes(format)) throw new Error(`format: one of ${FORMATS.join(', ')}`)
     const job: Job = { id: newID(), done: Promise.resolve() }
-    const name = as ?? (doc.boards.length > 1 ? `${doc.boards.indexOf(board) + 1} ${board.name}` : project)
-    job.done = this.ask({ kind: 'export', doc, board: board.id }, 3600)
-      .then(async data => { job.path = await this.store.writeExport(project, name, data) })
+    // A moment is part of a picture's name, so that several can be kept.
+    const at = format !== 'mp4' && o.time !== undefined && moves(board) ? ` ${time.toFixed(2)}s` : ''
+    const name = o.name?.replace(new RegExp(`\\.${format}$`, 'i'), '') || (doc.boards.length > 1 ? `${doc.boards.indexOf(board) + 1} ${board.name}` : project) + at
+    job.done = this.ask(format === 'mp4' ? { kind: 'export', doc, board: board.id } : { kind: 'picture', doc, board: board.id, format, time, scale: o.scale ?? 1 }, 3600)
+      .then(async data => { job.path = await this.store.writeExport(project, name, data, format) })
       .catch(e => { job.error = e.message })
       .finally(() => { this.exporting.splice(this.exporting.indexOf(project), 1) })
     this.exporting.push(project)
