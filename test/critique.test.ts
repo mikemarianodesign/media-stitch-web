@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { RATE, Watcher, findings, heard, loudness, made, master, onsets } from '../src/core/critique.ts'
+import { RATE, Watcher, attacks, findings, heard, swells, loudness, made, master, onsets } from '../src/core/critique.ts'
 import { TOPICS, guide, type Topic } from '../src/server/guide.ts'
 import { newBoard, newLayer } from '../src/core/model.ts'
 
@@ -101,4 +101,12 @@ test('the hardest sound near a moment is the one heard', () => {
   assert.ok(Math.abs(heard(all, 1)! - 0.06) < 1e-9)
   assert.equal(heard(all, 2.5), 0.5)
   assert.equal(heard([], 1), null)
+})
+test('a swell is heard, and a cut nobody sees is still told of', () => {
+  const x = Float32Array.from({ length: 96000 }, (_, i) => Math.sin(i / 8) * (0.1 + 0.4 * Math.max(0, 1 - Math.abs(i / 48000 - 1) / 0.12)))
+  assert.ok(Math.abs(heard(attacks(x).filter(a => a.at === 0), 1, swells(x))! ) < 0.03)
+  assert.equal(attacks(x)[0]!.at, 0)
+  const w = new Watcher()
+  for (let i = 0; i < 90; i++) w.add(frame(40, 90))
+  assert.deepEqual(w.result({ cuts: [1.5], changes: [1.5] }).covered, [1.5])
 })

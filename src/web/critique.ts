@@ -1,7 +1,7 @@
 // Watch a finished video and lay it out as sheets, for an agent to judge.
 
 import { ALL_FORMATS, Input, UrlSource, VideoSampleSink } from 'mediabunny'
-import { RATE, Watcher, attacks, findings, heard, loudness, type Made } from '../core/critique.ts'
+import { RATE, Watcher, attacks, findings, heard, loudness, swells, type Made } from '../core/critique.ts'
 
 /** A closer look at part of it: frames across from-to, and the frames around each of times. */
 export interface Look { from?: number; to?: number; times?: number[]; grid?: boolean }
@@ -93,20 +93,23 @@ export async function critique(address: string, hits: number[], look: Look | nul
     if (wanted.includes('cuts')) for (let i = 0; i < Math.min(picture.cuts.length, 15); i += 5)
       await sheet(`cuts ${i / 5 + 1}`, picture.cuts.slice(i, i + 5).flatMap(t => Array.from({ length: 8 }, (_, k) => Math.max(0, Math.min(t + (k - 3) / RATE, duration - 1 / RATE)))), tall ? 120 : 180, 8, 3)
 
-    if (wanted.includes('moves')) for (let i = 0; i < Math.min(picture.moves.length, 15); i += 5)
-      await sheet(`fast moves ${i / 5 + 1}`, picture.moves.slice(i, i + 5).flatMap(([a, b]) => spread(a - 2 / RATE, b + 2 / RATE, 8, 8)), tall ? 120 : 180, 8)
+    // A scene change behind something is judged by what is seen around it.
+    const moves = [...picture.moves, ...picture.covered.filter(t => !picture.moves.some(([a, b]) => t > a - 0.1 && t < b + 0.1)).map((t): [number, number] => [t - 0.3, t + 0.3])].sort((a, b) => a[0] - b[0])
+    if (wanted.includes('moves')) for (let i = 0; i < Math.min(moves.length, 15); i += 5)
+      await sheet(`fast moves ${i / 5 + 1}`, moves.slice(i, i + 5).flatMap(([a, b]) => spread(a - 2 / RATE, b + 2 / RATE, 8, 8)), tall ? 120 : 180, 8)
 
     const hasSound = !!await input.getPrimaryAudioTrack()
     const buffer = hasSound ? await fetch(address).then(r => r.arrayBuffer()).then(b => new OfflineAudioContext(2, 1, 48000).decodeAudioData(b)) : null
     const channels = buffer ? Array.from({ length: buffer.numberOfChannels }, (_, i) => buffer.getChannelData(i)) : []
-    const starts = hits.length && channels.length ? attacks(channels[0]!.map((v, i) => channels.reduce((s, c) => s + c[i]!, 0) / channels.length)) : []
+    const mono = hits.length && channels.length ? channels[0]!.map((_, i) => channels.reduce((s, c) => s + c[i]!, 0) / channels.length) : null
+    const starts = mono ? attacks(mono) : [], peaks = mono ? swells(mono) : []
     return {
       images,
       findings: findings({
         width, height, duration, picture, busy: starts.length / duration,
         sounds: known?.sounds,
         sound: buffer ? loudness(channels) : null,
-        hits: hits.map(at => ({ at, off: heard(starts, at) })),
+        hits: hits.map(at => ({ at, off: heard(starts, at, peaks) })),
       }, footage),
     }
   } finally { input.dispose() }

@@ -95,6 +95,8 @@ export class Watcher {
     // Of the edits, those that can be seen; and what else looked like a cut is something in a clip, or moving fast.
     const inside = known ? cuts.filter(i => !known.changes.some(t => Math.abs(t * RATE - i) < 1.5)) : []
     if (known) cuts = known.cuts.map(t => Math.round(t * RATE)).filter(i => i > 0 && i < n && diff[i]! > 0.03)
+    // Those nobody sees happen, because something is in front: closed doors, or the scene before sliding off it.
+    const covered = known ? known.cuts.filter(t => t * RATE > 1 && t * RATE < n - 1 && diff[Math.round(t * RATE)]! <= 0.03) : []
     // A whip, slide or zoom between scenes: much of the frame changing for a fifth of a second or so. Footage that always does that is not one.
     const usual = [...diff].sort((a, b) => a - b)[n >> 1] ?? 0
     const moves = runs(diff.map(d => d > Math.max(0.045, 3 * usual)), 5 / RATE).filter(([a, b]) => a > 0.1 && b - a < 2)
@@ -108,6 +110,7 @@ export class Watcher {
     return {
       cuts: cuts.map(i => i / RATE),
       moves,
+      covered,
       inside: inside.map(i => i / RATE),
       badCuts: cuts.filter(i => blank[i] || flash(i) || blank[Math.min(i + 1, n - 1)]).map(i => i / RATE),
       blank: empty,
@@ -205,8 +208,20 @@ function limit(channels: Float32Array[], most: number) {
 }
 
 export const onsets = (x: Float32Array, rate = 48000) => attacks(x, rate).map(a => a.at)
+/** Where sound swells to a peak without any one thing starting, as a whoosh does: well over what it was a moment before. */
+export function swells(x: Float32Array, rate = 48000): Attack[] {
+  const HOP = 480, n = Math.floor(x.length / HOP)
+  const level = Array.from({ length: n }, (_, h) => { let s = 1e-7; for (let i = h * HOP; i < Math.min((h + 2) * HOP, x.length); i++) s += x[i]! ** 2 / HOP / 2; return 10 * Math.log10(s) })
+  return level.flatMap((v, i) => {
+    const before = level.slice(Math.max(0, i - 30), Math.max(0, i - 8)).sort((a, b) => a - b)
+    const rise = before.length < 8 ? 0 : v - before[before.length >> 1]!
+    return rise > 5 && v >= Math.max(...level.slice(Math.max(0, i - 8), i + 9)) ? [{ at: (i + 1) * HOP / rate, rise }] : []
+  })
+}
 /** What is heard at a moment, as how far off it is: the hardest start within a tenth of a second, or failing that the nearest. */
-export function heard(all: Attack[], at: number): number | null {
+export function heard(all: Attack[], at: number, swelling: Attack[] = []): number | null {
+  // Music can hide where something starts, but not how loud it gets.
+  if (!all.some(a => Math.abs(a.at - at) <= 0.15) && swelling.some(a => Math.abs(a.at - at) <= 0.15)) all = swelling
   const close = all.filter(a => Math.abs(a.at - at) <= 0.1)
   const best = close.length ? close.reduce((a, b) => b.rise > a.rise ? b : a) : all.length ? all.reduce((a, b) => Math.abs(b.at - at) < Math.abs(a.at - at) ? b : a) : null
   return best && best.at - at
@@ -231,6 +246,8 @@ export function attacks(x: Float32Array, rate = 48000): Attack[] {
     return rise.flatMap((r, i) => r > least && r >= Math.max(...rise.slice(Math.max(0, i - 6), i + 7)) ? [{ at: i * HOP / rate, rise: r }] : [])
   }
   const out: Attack[] = []
+  // What is already sounding at the very beginning starts there.
+  if (treble.slice(0, 10).some(v => v > 1e-6) || bass.slice(0, 10).some(v => v > 1e-5)) out.push({ at: 0, rise: 10 })
   // Both at once are one sound.
   for (const t of [...starts(treble, 1, 4, 1e-9), ...starts(bass, 4, 6, 1e-6)].sort((a, b) => a.at - b.at)) {
     const last = out.at(-1)
@@ -261,6 +278,7 @@ export function findings(m: Measured, footage = false): string {
     `${m.width}x${m.height}, ${s(m.duration)} s`,
     `cuts (${p.cuts.length}): ${p.cuts.map(s).join(', ') || 'none'}`,
     ...(p.inside.length ? [`sudden changes that are not edits, so something in a clip or a fast move: ${p.inside.map(s).join(', ')}`] : []),
+    ...(p.covered.length ? [`scene changes behind something, such as doors or the scene before: ${p.covered.map(s).join(', ')}`] : []),
     `fast moves, a whip, slide or zoom, or a clip that does it (${p.moves.length}): ${spans(p.moves)}`,
     `cuts whose first frame is nearly one flat colour (blank, a flash, or the words are not in yet): ${p.badCuts.map(s).join(', ') || 'none'}${p.badCuts.length > 2 ? '  FAIL (more than 2)' : ''}`,
     `blank, one flat colour for 0.2 s or more: ${spans(p.blank)}`,
