@@ -1,0 +1,13 @@
+export const instructions = `Media Stitch Web makes animated social posts and short video ads: boards of layers, keyframed over time, exported as MP4. These tools drive a tool running on the person's own computer. They watch in a browser tab; each apply_edits call is ONE undo step for them.
+
+The loop: new_file or open_file, then import_media and apply_edits, then get_screenshot at the moments that matter, fix, export, and judge the export. A screenshot is the exported frame exactly. Pass several times at once and look for: can it be read at phone size, is anything clipped, does each beat show something new. Screenshots and export need the browser tab open.
+
+Geometry: points, top-left origin. frame is [x, y, width, height]. The first layer is at the bottom; a new one lands on top unless you say under: <layer>. anchor [x, y] in fractions is the pivot for scale and rotation. Text wraps in its frame's width and sits at the middle of its height; make the box tall enough.
+
+Time: seconds, snapped to 1/30. A layer shows from start up to (not including) end. animate writes a from/to pair of keys; keyframe writes one. Before a property's first key it holds that key's value, and after the last it holds the last. A plain set on a keyed property SHIFTS all its keys.
+
+Easing: ease, linear, easeIn, easeOut, hold, or a landing: snap (fast then settles), overshoot, bounce, elastic.
+
+Text reveals: set revealStyle (fade, rise, blur, pop, typewriter) and revealUnit (word, character, line), then animate reveal from 0 to 1.
+
+Craft: one idea a beat and few words. Over footage put text on a scrim, which is a rectangle filled with a gradient ending in a transparent colour such as "#00000000". A soft glow is an ellipse with a radial gradient fading to the same colour with alpha 00. Keep something moving, overlap scenes so no frame is empty, and hold the end card at least 1.5 seconds.`

@@ -1,0 +1,88 @@
+// Screenshots and MP4s, drawn by the same renderer as the canvas.
+
+import type { Surface } from 'canvaskit-wasm'
+import { AudioBufferSource, BufferTarget, CanvasSource, Mp4OutputFormat, Output, QUALITY_HIGH, QUALITY_VERY_HIGH, getFirstEncodableAudioCodec, getFirstEncodableVideoCodec } from 'mediabunny'
+import { FPS, isVisible, type Board } from '../core/model.ts'
+import { resolve } from '../core/keyframes.ts'
+import type { Renderer } from '../render/skia.ts'
+import type { Media } from './media.ts'
+
+const canvas = document.createElement('canvas')
+let surface: Surface | null = null
+
+function sized(r: Renderer, w: number, h: number): Surface {
+  if (surface && canvas.width === w && canvas.height === h) return surface
+  surface?.delete()
+  canvas.width = w; canvas.height = h
+  surface = r.ck.MakeWebGLCanvasSurface(canvas)
+  if (!surface) throw new Error('This browser could not make a WebGL canvas')
+  return surface
+}
+
+export async function screenshot(r: Renderer, media: Media, board: Board, times: number[], width: number) {
+  await media.loadImages(board)
+  const scale = Math.min(width / board.width, 1)
+  const images: string[] = []
+  for (const t of times) {
+    const frames = await media.framesAt(board, t)
+    r.drawBoard(sized(r, Math.round(board.width * scale), Math.round(board.height * scale)), board, t, media.assets(frames), scale)
+    images.push(canvas.toDataURL('image/jpeg', 0.85).split(',')[1]!)
+  }
+  return { images, warnings: warnings(r, board, times) }
+}
+
+/** What a picture may not make obvious: words bigger than their box, and fonts that are not here. */
+function warnings(r: Renderer, board: Board, times: number[]): string[] {
+  const out = new Set<string>()
+  for (const t of times) for (const raw of board.layers) {
+    if (raw.type !== 'text' || !isVisible(raw, board, t)) continue
+    const l = resolve(raw, t), m = r.measure(l)
+    if (l.opacity < 0.05) continue
+    if (m.height > l.size[1] + 1) out.add(`"${l.name}" (${l.id}) is ${Math.round(m.height)} tall in a ${Math.round(l.size[1])} box`)
+    if (m.width * l.scale > board.width) out.add(`"${l.name}" (${l.id}) is wider than the board`)
+    if (!r.families.has(l.font)) out.add(`font "${l.font}" is not available; "${l.name}" is drawn in Inter`)
+  }
+  return [...out]
+}
+
+export async function exportVideo(r: Renderer, media: Media, board: Board, progress: (f: number) => void): Promise<ArrayBuffer> {
+  await media.loadImages(board)
+  // H.264 needs even sides.
+  const w = board.width & ~1, h = board.height & ~1
+  const codec = await getFirstEncodableVideoCodec(['avc', 'hevc', 'vp9', 'av1'], { width: w, height: h })
+  if (!codec) throw new Error('This browser cannot encode video; use Chrome or Edge')
+  const s = sized(r, w, h)
+  const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target: new BufferTarget() })
+  const video = new CanvasSource(canvas, { codec, quality: QUALITY_VERY_HIGH, keyFrameInterval: 2 })
+  output.addVideoTrack(video, { frameRate: FPS })
+
+  const mix = await mixdown(media, board)
+  const audioCodec = mix && await getFirstEncodableAudioCodec(['aac', 'opus'], { numberOfChannels: 2, sampleRate: 48000 })
+  const audio = audioCodec ? new AudioBufferSource({ codec: audioCodec, quality: QUALITY_HIGH }) : null
+  if (audio) output.addAudioTrack(audio)
+  try {
+    await output.start()
+    // The writer interleaves its tracks, so the sound goes in alongside the picture, never after it.
+    const sound = audio?.add(mix!).then(() => audio.close())
+    sound?.catch(() => {})
+    const total = Math.round(board.duration * FPS)
+    for await (const { n, t, frames } of media.sequence(board)) {
+      r.drawBoard(s, board, t, media.assets(frames), 1)
+      await video.add(t, 1 / FPS)
+      if (n % 10 === 0) progress(n / total)
+    }
+    video.close()
+    await sound
+    await output.finalize()
+  } catch (e) {
+    await output.cancel().catch(() => {})
+    throw e
+  }
+  return output.target.buffer!
+}
+
+async function mixdown(media: Media, board: Board): Promise<AudioBuffer | null> {
+  const ctx = new OfflineAudioContext(2, Math.ceil(board.duration * 48000), 48000)
+  const nodes = await media.schedule(ctx, board, 0, () => 0)
+  return nodes.length ? ctx.startRendering() : null
+}

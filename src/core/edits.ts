@@ -1,0 +1,272 @@
+// What an agent may do, as pure functions: JSON edits and a document in, a document and a
+// line per edit out. A bad edit is refused with a reason and the rest of the batch goes on.
+
+import { animated, quantize, resolve, setKey, valueAt } from './keyframes.ts'
+import { BLENDS, PRESETS, newBoard, newLayer, type Animatable, type Board, type Doc, type Easing, type Fill, type Layer, type LayerType, type Prop, type Reveal } from './model.ts'
+
+export interface Outcome { ok: boolean; message: string; id?: string }
+class Refusal extends Error {}
+const refuse = (why: string): never => { throw new Refusal(why) }
+
+const MAX_EDITS = 500
+
+export function applyEdits(doc: Doc, edits: any[]): { doc: Doc; outcomes: Outcome[] } {
+  let current = doc
+  const outcomes: Outcome[] = []
+  edits.slice(0, MAX_EDITS).forEach((e, i) => {
+    // Each edit works on a copy, so one that fails half way leaves nothing behind.
+    const copy = structuredClone(current)
+    try {
+      const r = perform(copy, e ?? {})
+      current = copy
+      outcomes.push({ ok: true, message: `${i}: ${e.op} ${r.message}`, id: r.id })
+    } catch (err) {
+      if (!(err instanceof Refusal)) throw err
+      outcomes.push({ ok: false, message: `${i}: ${e?.op} refused: ${err.message}` })
+    }
+  })
+  if (edits.length > MAX_EDITS) outcomes.push({ ok: false, message: `only the first ${MAX_EDITS} edits were applied` })
+  return { doc: current, outcomes }
+}
+
+function perform(doc: Doc, e: any): { message: string; id?: string } {
+  switch (e.op) {
+    case 'add': {
+      const b = board(doc, e.board)
+      if (!['text', 'rectangle', 'ellipse'].includes(e.type)) refuse('type is text, rectangle or ellipse; files go through import_media')
+      const l = newLayer(e.type as LayerType, b)
+      setProps(l, e.props ?? {}, 0)
+      if (e.type === 'text' && !e.props?.name) l.name = l.text.slice(0, 40)
+      insert(b, l, e)
+      return { message: `${e.type} ${l.id}`, id: l.id }
+    }
+    case 'set': {
+      const { l } = layer(doc, e)
+      if (!Object.keys(e.props ?? {}).length) refuse('no props')
+      setProps(l, e.props, num(e.time ?? 0, 'time'))
+      return { message: l.id, id: l.id }
+    }
+    case 'keyframe': {
+      const { l } = layer(doc, e)
+      const t = time(e.time, 'time')
+      const { a: inn } = easing(e.easing), { b: out } = easing(e.out ?? e.easing)
+      const v = keyValues(l, e.props ?? {}, t)
+      if (!Object.keys(v).length) refuse('no animatable props')
+      setKey(l, t, v, { in: e.easing && inn, out: (e.out ?? e.easing) && out })
+      return { message: `${l.id} at ${quantize(t)}s`, id: l.id }
+    }
+    case 'animate': {
+      const { l } = layer(doc, e)
+      const at = time(e.at, 'at'), end = at + Math.max(num(e.duration ?? 0.5, 'duration'), 1 / 30)
+      const from = keyValues(l, e.from ?? {}, at), to = keyValues(l, e.to ?? {}, end)
+      if (!Object.keys({ ...from, ...to }).length) refuse('needs from and/or to')
+      // A side not given holds what the layer shows there.
+      for (const p of Object.keys(to) as Prop[]) if (!(p in from)) (from as any)[p] = valueAt(l, p, at)
+      for (const p of Object.keys(from) as Prop[]) if (!(p in to)) (to as any)[p] = valueAt(l, p, end)
+      const { a, b } = easing(e.easing ?? 'ease')
+      setKey(l, at, from, { out: b })
+      setKey(l, end, to, { in: a })
+      return { message: `${l.id} ${Object.keys(to).join(', ')} ${quantize(at)}s to ${quantize(end)}s`, id: l.id }
+    }
+    case 'clearKeyframes': {
+      const { l } = layer(doc, e)
+      if (e.props) {
+        for (const k of l.keys) for (const p of e.props) delete (k.values as any)[p]
+        l.keys = l.keys.filter(k => Object.keys(k.values).length)
+      } else l.keys = []
+      return { message: l.id, id: l.id }
+    }
+    case 'delete': {
+      const { b, l } = layer(doc, e)
+      b.layers = b.layers.filter(x => x !== l)
+      return { message: l.id }
+    }
+    case 'order': {
+      const { b, l } = layer(doc, e)
+      const from = b.layers.indexOf(l)
+      const to = ({ front: b.layers.length - 1, back: 0, forward: from + 1, backward: from - 1 } as any)[e.to]
+      if (to === undefined) refuse('to is front, back, forward or backward')
+      b.layers.splice(from, 1)
+      b.layers.splice(Math.max(to, 0), 0, l)
+      return { message: `${l.id} ${e.to}`, id: l.id }
+    }
+    case 'board': {
+      const b = board(doc, e.board)
+      if (e.name !== undefined) b.name = str(e.name, 'name')
+      if (e.duration !== undefined) b.duration = quantize(clamp(num(e.duration, 'duration'), 0.1, 600))
+      if (e.background !== undefined) b.background = fill(e.background)
+      if (e.preset !== undefined) [b.width, b.height] = preset(e.preset)
+      return { message: b.name }
+    }
+    case 'addBoard': {
+      const p = e.preset ?? '9:16'
+      preset(p)
+      const b = newBoard(p, e.name ?? `Board ${doc.boards.length + 1}`)
+      doc.boards.push(b)
+      return { message: `${b.name} ${b.id}`, id: b.id }
+    }
+    case 'deleteBoard': {
+      if (doc.boards.length < 2) refuse('a file keeps at least one board')
+      const b = board(doc, e.board)
+      doc.boards = doc.boards.filter(x => x !== b)
+      return { message: b.name }
+    }
+  }
+  return refuse('unknown op; one of add, set, keyframe, animate, clearKeyframes, delete, order, board, addBoard, deleteBoard')
+}
+
+/** `under` a layer, `to: "back"`, or on top. */
+export function insert(b: Board, l: Layer, e: any) {
+  let i = e.to === 'back' ? 0 : b.layers.length
+  if (e.under) i = b.layers.indexOf(findLayer(b, e.under) ?? refuse(`no layer ${e.under}`))
+  b.layers.splice(i, 0, l)
+}
+
+// MARK: finding things
+
+export function board(doc: Doc, ref: any): Board {
+  if (ref === undefined || ref === null) return doc.boards[0]!
+  const b = typeof ref === 'number' ? doc.boards[ref] : doc.boards.find(b => b.id === ref || b.name === ref)
+  return b ?? refuse(`no board ${ref}`)
+}
+function findLayer(b: Board, ref: any): Layer | undefined {
+  const byID = b.layers.find(l => l.id === ref)
+  if (byID) return byID
+  const named = b.layers.filter(l => l.name === ref)
+  if (named.length > 1) refuse(`${named.length} layers are called "${ref}"; use an id`)
+  return named[0]
+}
+function layer(doc: Doc, e: any): { b: Board; l: Layer } {
+  for (const b of e.board === undefined ? doc.boards : [board(doc, e.board)]) {
+    const l = findLayer(b, e.layer ?? e.id)
+    if (l) return { b, l }
+  }
+  return refuse(`no layer ${e.layer ?? e.id}`)
+}
+
+// MARK: reading values
+
+const clamp = (n: number, lo: number, hi: number) => Math.min(Math.max(n, lo), hi)
+function num(v: any, what: string): number { return typeof v === 'number' && Number.isFinite(v) ? v : refuse(`${what}: a number`) }
+function time(v: any, what: string): number { const t = num(v, what); return t >= 0 ? t : refuse(`${what}: seconds from 0`) }
+function str(v: any, what: string): string { return typeof v === 'string' ? v : refuse(`${what}: a string`) }
+function bool(v: any, what: string): boolean { return typeof v === 'boolean' ? v : refuse(`${what}: true or false`) }
+function nums(v: any, n: number, what: string): number[] {
+  return Array.isArray(v) && v.length === n && v.every(x => Number.isFinite(x)) ? v : refuse(`${what}: ${n} numbers`)
+}
+function oneOf<T extends string>(v: any, all: readonly T[], what: string): T { return all.includes(v) ? v : refuse(`${what}: one of ${all.join(', ')}`) }
+export function color(v: any, what = 'colour'): string {
+  return typeof v === 'string' && /^#?([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(v) ? '#' + v.replace('#', '') : refuse(`${what}: a hex colour`)
+}
+function fill(v: any): Fill {
+  if (typeof v === 'string') return color(v)
+  if (!Array.isArray(v?.colors) || v.colors.length < 2) return refuse('fill: a hex colour or {colors: [two or more], angle, kind}')
+  const g: Fill = { colors: v.colors.map((c: any) => color(c)), angle: v.angle === undefined ? 90 : num(v.angle, 'angle') }
+  if (v.kind !== undefined) g.kind = oneOf<'linear' | 'radial'>(v.kind, ['linear', 'radial'], 'kind')
+  if (v.stops !== undefined) g.stops = nums(v.stops, g.colors.length, 'stops')
+  return g
+}
+function preset(v: any): [number, number] { return PRESETS[v] ?? refuse(`preset: one of ${Object.keys(PRESETS).join(', ')}`) }
+
+/** One word for a whole move. `a` is how it arrives, `b` how it leaves. */
+function easing(v: any): { a: Easing; b: Easing } {
+  if (v === undefined) return { a: 'ease', b: 'ease' }
+  if (v === 'easeIn') return { a: 'linear', b: 'ease' }
+  if (v === 'easeOut') return { a: 'ease', b: 'linear' }
+  const e = oneOf(v, ['linear', 'ease', 'snap', 'overshoot', 'bounce', 'elastic', 'hold'] as const, 'easing (or easeIn, easeOut)')
+  return { a: e, b: e === 'hold' || e === 'linear' ? e : 'ease' }
+}
+
+// MARK: properties
+
+/** Animatable properties, in the same words `set` takes. x, y and frame become center and size. */
+function keyValues(l: Layer, props: any, t: number): Partial<Animatable> {
+  const now = resolve(l, t)
+  const out: any = {}
+  let center = now.center, size = now.size, moved = false, sized = false
+  for (const [k, v] of Object.entries<any>(props)) {
+    switch (k) {
+      case 'frame': { const [x, y, w, h] = nums(v, 4, k) as [number, number, number, number]; size = [w, h]; center = [x + w / 2, y + h / 2]; moved = sized = true; break }
+      case 'center': center = nums(v, 2, k) as any; moved = true; break
+      case 'x': center = [num(v, k) + size[0] / 2, center[1]]; moved = true; break
+      case 'y': center = [center[0], num(v, k) + size[1] / 2]; moved = true; break
+      case 'size': size = nums(v, 2, k) as any; sized = true; break
+      case 'opacity': case 'volume': case 'reveal': out[k] = clamp(num(v, k), 0, 1); break
+      case 'scale': out[k] = clamp(num(v, k), 0, 20); break
+      case 'blur': case 'cornerRadius': out[k] = Math.max(num(v, k), 0); break
+      case 'fontSize': out[k] = clamp(num(v, k), 4, 800); break
+      case 'rotation': out[k] = num(v, k); break
+      case 'fill': out[k] = fill(v); break
+      case 'textColor': out[k] = color(v); break
+      default: refuse(`${k} cannot be keyframed`)
+    }
+  }
+  if (moved) out.center = center
+  if (sized) out.size = [Math.max(size[0], 1), Math.max(size[1], 1)]
+  return out
+}
+
+const KEYABLE = new Set(['frame', 'center', 'x', 'y', 'size', 'opacity', 'volume', 'reveal', 'scale', 'blur', 'cornerRadius', 'fontSize', 'rotation', 'fill', 'textColor'])
+
+export function setProps(l: Layer, props: any, t: number) {
+  const keyable = Object.fromEntries(Object.entries(props).filter(([k]) => KEYABLE.has(k)))
+  const values: any = keyValues(l, keyable, t)
+  const keyed = new Set(animated(l))
+  const shown: any = resolve(l, t)
+  for (const p of Object.keys(values) as Prop[]) {
+    if (!keyed.has(p)) { (l as any)[p] = values[p]; continue }
+    // A property with keys is SHIFTED: every key moves by the change, so the edit shows.
+    const was = shown[p], now = values[p]
+    const shift = typeof now === 'number' ? (v: number) => v + now - was
+      : Array.isArray(now) ? (v: number[]) => v.map((n, i) => n + now[i] - was[i])
+      : () => now
+    for (const k of l.keys) if (k.values[p] !== undefined) (k.values as any)[p] = shift(k.values[p] as any)
+  }
+  for (const [k, v] of Object.entries<any>(props)) {
+    if (KEYABLE.has(k)) continue
+    switch (k) {
+      case 'name': case 'text': case 'font': l[k] = str(v, k); break
+      case 'hidden': case 'muted': l[k] = bool(v, k); break
+      case 'weight': l.weight = clamp(num(v, k), 100, 900); break
+      case 'lineHeight': case 'letterSpacing': l[k] = num(v, k); break
+      case 'align': l.align = oneOf(v, ['left', 'center', 'right'], k); break
+      case 'blend': l.blend = oneOf(v, BLENDS, k); break
+      case 'sizing': l.sizing = oneOf(v, ['fill', 'fit'], k); break
+      case 'revealStyle': l.revealStyle = v === null ? null : oneOf<Reveal>(v, ['fade', 'rise', 'blur', 'pop', 'typewriter'], k); break
+      case 'revealUnit': l.revealUnit = oneOf(v, ['character', 'word', 'line'], k); break
+      case 'anchor': l.anchor = nums(v, 2, k) as any; break
+      case 'start': l.start = quantize(time(v, k)); break
+      case 'end': l.end = v === null ? null : quantize(time(v, k)); break
+      case 'trimStart': l.trimStart = time(v, k); break
+      case 'speed': l.speed = clamp(num(v, k), 0.1, 10); break
+      case 'stroke': l.stroke = v === null ? null : { color: color(v.color), width: num(v.width, 'stroke width') }; break
+      case 'shadow': l.shadow = v === null ? null : { color: color(v.color ?? '#00000080'), x: num(v.x ?? 0, 'x'), y: num(v.y ?? 8, 'y'), blur: num(v.blur ?? 24, 'blur') }; break
+      default: refuse(`unknown property ${k}`)
+    }
+  }
+  if (l.end !== null && l.end <= l.start) refuse('end must come after start')
+}
+
+// MARK: describing
+
+const round = (v: any): any => typeof v === 'number' ? Math.round(v * 1000) / 1000 : Array.isArray(v) ? v.map(round) : v
+
+/** The document in the words the edits take, leaving out whatever is at its default. */
+export function describe(doc: Doc) {
+  return {
+    file: doc.name,
+    boards: doc.boards.map(b => ({
+      id: b.id, name: b.name, size: [b.width, b.height], duration: b.duration, background: b.background,
+      layers: b.layers.map(l => {
+        const base: any = newLayer(l.type, b)
+        const { id, type, name, center: [cx, cy], size: [w, h], keys, ...rest } = l
+        const out: any = { id, type, name }
+        if (type !== 'audio') out.frame = round([cx - w / 2, cy - h / 2, w, h])
+        for (const [k, v] of Object.entries(rest))
+          if (JSON.stringify(v) !== JSON.stringify(base[k])) out[k] = round(v)
+        if (keys.length) out.keyframes = keys.map(k => ({ time: round(k.time), ...Object.fromEntries(Object.entries(k.values).map(([p, v]) => [p, round(v)])), in: k.in, out: k.out }))
+        return out
+      }),
+    })),
+  }
+}

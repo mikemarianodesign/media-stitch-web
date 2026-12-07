@@ -1,0 +1,135 @@
+// The document. Plain JSON on disk: <project>/project.json beside <project>/media/.
+
+export const FPS = 30
+
+export type Fill = string | Gradient
+export interface Gradient { colors: string[]; stops?: number[]; angle?: number; kind?: 'linear' | 'radial' }
+export interface Shadow { color: string; x: number; y: number; blur: number }
+export interface Stroke { color: string; width: number }
+
+export type LayerType = 'text' | 'rectangle' | 'ellipse' | 'image' | 'video' | 'audio'
+export type Easing = 'linear' | 'ease' | 'snap' | 'overshoot' | 'bounce' | 'elastic' | 'hold'
+export type Reveal = 'fade' | 'rise' | 'blur' | 'pop' | 'typewriter'
+
+/** What a keyframe may hold. Points are [x, y]. */
+export interface Animatable {
+  center: [number, number]
+  size: [number, number]
+  rotation: number
+  scale: number
+  opacity: number
+  blur: number
+  cornerRadius: number
+  fontSize: number
+  reveal: number
+  volume: number
+  fill: Fill
+  textColor: string
+}
+export type Prop = keyof Animatable
+
+/** Sparse: a key holds only what is animated at that moment. Each side eases on its own. */
+export interface Keyframe { time: number; values: Partial<Animatable>; in: Easing; out: Easing }
+
+export interface Layer extends Animatable {
+  id: string
+  type: LayerType
+  name: string
+  hidden: boolean
+  anchor: [number, number]
+  blend: Blend
+  stroke: Stroke | null
+  shadow: Shadow | null
+  // text
+  text: string
+  font: string
+  weight: number
+  align: 'left' | 'center' | 'right'
+  lineHeight: number
+  letterSpacing: number
+  revealStyle: Reveal | null
+  revealUnit: 'character' | 'word' | 'line'
+  // media
+  media: string | null
+  sizing: 'fill' | 'fit'
+  mediaDuration: number
+  trimStart: number
+  speed: number
+  muted: boolean
+  // time: on screen from start up to, but not including, end. null = the board's end.
+  start: number
+  end: number | null
+  keys: Keyframe[]
+}
+
+export const BLENDS = ['normal', 'multiply', 'screen', 'overlay', 'plus'] as const
+export type Blend = (typeof BLENDS)[number]
+
+export interface Board {
+  id: string
+  name: string
+  width: number
+  height: number
+  duration: number
+  background: Fill
+  /** Paint order: the first layer is at the bottom. */
+  layers: Layer[]
+}
+
+export interface Doc { version: 1; name: string; boards: Board[] }
+
+export const PRESETS: Record<string, [number, number]> = {
+  '9:16': [1080, 1920], '4:5': [1080, 1350], '1:1': [1080, 1080], '16:9': [1920, 1080],
+}
+
+export const newID = () => crypto.randomUUID().slice(0, 8)
+
+export function newBoard(preset = '9:16', name = 'Board 1'): Board {
+  const [width, height] = PRESETS[preset] ?? PRESETS['9:16']!
+  return { id: newID(), name, width, height, duration: 5, background: '#FFFFFF', layers: [] }
+}
+
+export const newDoc = (name: string, preset?: string): Doc => ({ version: 1, name, boards: [newBoard(preset)] })
+
+export function newLayer(type: LayerType, board: Board): Layer {
+  return {
+    id: newID(), type, name: type, hidden: false,
+    center: [board.width / 2, board.height / 2],
+    size: type === 'text' ? [board.width * 0.8, 200] : [300, 300],
+    rotation: 0, scale: 1, opacity: 1, blur: 0, cornerRadius: 0, anchor: [0.5, 0.5],
+    blend: 'normal', fill: '#2A9D8F', stroke: null, shadow: null,
+    text: 'Text', font: 'Inter', weight: 700, fontSize: 80, textColor: '#000000',
+    align: 'center', lineHeight: 1.1, letterSpacing: 0,
+    reveal: 1, revealStyle: null, revealUnit: 'word',
+    media: null, sizing: 'fill', mediaDuration: 0, trimStart: 0, speed: 1, muted: false, volume: 1,
+    start: 0, end: null, keys: [],
+  }
+}
+
+/** A missing key takes its default, so adding a property never breaks an older file. */
+export function decode(raw: any): Doc {
+  const boards: Board[] = (raw?.boards ?? []).map((b: any) => {
+    const board: Board = { ...newBoard(), ...b, layers: [] }
+    board.layers = (b.layers ?? []).map((l: any) => ({ ...newLayer(l.type, board), ...l }))
+    return board
+  })
+  return { version: 1, name: raw?.name ?? 'Untitled', boards: boards.length ? boards : [newBoard()] }
+}
+
+/** When a layer leaves the screen. A clip with no out-point lasts as long as its footage. */
+export function layerEnd(l: Layer, board: Board): number {
+  if (l.end !== null) return Math.min(l.end, board.duration)
+  if ((l.type === 'video' || l.type === 'audio') && l.mediaDuration > 0)
+    return Math.min(l.start + (l.mediaDuration - l.trimStart) / l.speed, board.duration)
+  return board.duration
+}
+
+export function isVisible(l: Layer, board: Board, t: number): boolean {
+  if (l.hidden || t < l.start - 1e-6) return false
+  const end = layerEnd(l, board)
+  return t < end - 1e-6 || end >= board.duration - 1e-6
+}
+
+/** Where in its own footage a clip is at a moment on the board. Canvas and export both ask this. */
+export const sourceTime = (l: Layer, t: number) =>
+  Math.min(Math.max(l.trimStart + (t - l.start) * l.speed, 0), Math.max(l.mediaDuration - 0.01, 0))

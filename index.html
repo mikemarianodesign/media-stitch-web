@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Media Stitch Web</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/src/web/style.css">
+<body>
+  <header>
+    <strong id="file">Media Stitch Web</strong>
+    <nav id="boards"></nav>
+    <span class="grow"></span>
+    <button id="undo" title="Undo the last change (⌘Z)">Undo</button>
+    <button id="export" class="primary">Export MP4</button>
+  </header>
+  <main id="stage"><canvas id="canvas"></canvas><p id="toast" hidden></p></main>
+  <section id="timeline">
+    <div id="transport"><button id="play" title="Play or pause (Space)">Play</button><output id="clock"></output><span class="grow"></span><code id="connect" title="Click to copy"></code></div>
+    <div id="ruler"><i id="head"></i></div>
+    <div id="rows"></div>
+  </section>
+  <script type="module" src="/src/web/main.ts"></script>
+</body>
+</html>

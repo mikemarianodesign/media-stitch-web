@@ -1,0 +1,95 @@
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { z } from 'zod'
+import { applyEdits, board, describe, insert, setProps } from '../core/edits.ts'
+import { newLayer, type Doc } from '../core/model.ts'
+import type { Page } from './page.ts'
+import type { Store } from './store.ts'
+import { instructions } from './instructions.ts'
+
+const text = (v: unknown) => ({ type: 'text' as const, text: typeof v === 'string' ? v : JSON.stringify(v) })
+
+export function tools(store: Store, page: Page): McpServer {
+  const mcp = new McpServer({ name: 'media-stitch-web', version: '0.0.1' }, { instructions })
+
+  const tool = (name: string, description: string, inputSchema: any, run: (a: any) => Promise<any[]>) =>
+    mcp.registerTool(name, { description, inputSchema }, async (a: any) => {
+      try { return { content: await run(a) } }
+      catch (e) { return { isError: true, content: [text(e instanceof Error ? e.message : String(e))] } }
+    })
+  const doc = (): Doc => store.doc ?? (() => { throw new Error('No file is open; use new_file or open_file') })()
+  const boardRef = z.union([z.string(), z.number()]).optional().describe('Board id, name or index. Default: the first.')
+
+  tool('list_files', 'List the files in the workspace, and which is open.', {}, async () =>
+    [text({ workspace: store.root, open: store.project, files: await store.list() })])
+
+  tool('new_file', 'Make a file and open it.', { name: z.string(), preset: z.enum(['9:16', '4:5', '1:1', '16:9']).optional() }, async a => {
+    await store.create(a.name, a.preset)
+    page.show()
+    return [text(describe(doc()))]
+  })
+
+  tool('open_file', 'Open a file.', { name: z.string() }, async a => {
+    await store.open(a.name)
+    page.show()
+    return [text(describe(doc()))]
+  })
+
+  tool('get_document', 'The open file: boards, layers and keyframes, in the same words the edits take. Values at their default are left out.', {}, async () => [text(describe(doc()))])
+
+  tool('apply_edits', `Edit the open file. One call is one undo step; a bad edit is refused with a reason and the rest go on.
+Each edit is one of:
+{op:"add", type:"text"|"rectangle"|"ellipse", board?, under?, to?:"back", props}
+{op:"set", layer, props}
+{op:"animate", layer, at, duration, from, to, easing}
+{op:"keyframe", layer, time, props, easing?, out?}
+{op:"clearKeyframes", layer, props?:[names]}
+{op:"delete", layer}  {op:"order", layer, to:"front"|"back"|"forward"|"backward"}
+{op:"board", board?, name?, duration?, background?, preset?}  {op:"addBoard", name, preset}  {op:"deleteBoard", board}
+layer is an id or a unique name, so a layer added earlier in the batch can be named later in it.
+Animatable props: frame, center, x, y, size, rotation, scale, opacity, blur, cornerRadius, fontSize, reveal, volume, fill, textColor.
+Other props: name, hidden, start, end, anchor, blend (normal, multiply, screen, overlay, plus), stroke {color,width}, shadow {color,x,y,blur}, text, font, weight (100 to 900), align, lineHeight, letterSpacing (% of size), revealStyle, revealUnit, sizing (fill, fit), trimStart, speed, muted.
+fill and background are a hex colour or {colors:[...], stops?, angle (0 right, 90 down), kind:"linear"|"radial"}.`,
+    { edits: z.array(z.record(z.string(), z.any())) }, async a => {
+      const r = applyEdits(doc(), a.edits)
+      const done = r.outcomes.filter(o => o.ok).length
+      if (done) { await store.change(r.doc); page.show(`${done} edit${done === 1 ? '' : 's'} made`) }
+      return [text(r.outcomes.map(o => o.message).join('\n'))]
+    })
+
+  tool('import_media', 'Copy an image, video or audio file into the open file and place it as a layer. props are as in apply_edits; with no frame it is fitted to 70% of the board.',
+    { path: z.string().describe('Absolute path on this computer.'), board: boardRef, under: z.string().optional(), to: z.literal('back').optional(), props: z.record(z.string(), z.any()).optional() }, async a => {
+      doc()
+      const m = await store.importFile(a.path)
+      const next = structuredClone(doc()), b = board(next, a.board), l = newLayer(m.kind, b)
+      l.media = m.file
+      l.mediaDuration = m.duration
+      l.name = m.file.slice(9).replace(/\.[^.]+$/, '')
+      const k = Math.min(b.width * 0.7 / (m.width || 1), b.height * 0.7 / (m.height || 1))
+      l.size = m.kind === 'audio' ? [0, 0] : [m.width * k, m.height * k]
+      setProps(l, a.props ?? {}, 0)
+      insert(b, l, a)
+      await store.change(next)
+      page.show(`Added ${l.name}`)
+      return [text({ layer: l.id, name: l.name, kind: m.kind, natural: [m.width, m.height], duration: m.duration })]
+    })
+
+  tool('get_screenshot', 'See the board at one or more moments, exactly as it exports.',
+    { times: z.array(z.number()).max(12).optional().describe('Seconds. Default [0].'), board: boardRef, width: z.number().min(100).max(1920).optional().describe('Pixels across. Default 480.') }, async a => {
+      const times: number[] = a.times ?? [0]
+      const r = await page.screenshot(doc(), board(doc(), a.board), times, a.width ?? 480)
+      return [
+        ...r.images.flatMap((data, i) => [text(`${times[i]}s`), { type: 'image' as const, data, mimeType: 'image/jpeg' }]),
+        ...(r.warnings.length ? [text('Warnings:\n' + r.warnings.join('\n'))] : []),
+      ]
+    })
+
+  const report = (j: { id: string; path?: string; error?: string }) =>
+    text(j.path ? `Exported to ${j.path}` : j.error ? `Export failed: ${j.error}` : `Still exporting. Call job_status {"job":"${j.id}"}`)
+
+  tool('export', 'Export a board as an MP4. A long one replies with a job id.', { board: boardRef }, async a =>
+    [report(await page.wait(page.export(doc(), store.project!, board(doc(), a.board)), 45))])
+
+  tool('job_status', 'Wait for an export.', { job: z.string() }, async a => [report(await page.wait(a.job, 45))])
+
+  return mcp
+}

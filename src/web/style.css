@@ -1,0 +1,25 @@
+:root { color-scheme: dark; --bg: #14171a; --panel: #1d2125; --line: #2d3338; --text: #e8ebed; --dim: #93a0a8; --accent: #36b5a5; --name: 170px; }
+* { box-sizing: border-box }
+body { margin: 0; height: 100vh; display: grid; grid-template-rows: auto minmax(0, 1fr) minmax(120px, 34vh); background: var(--bg); color: var(--text); font: 13px/1.4 system-ui, sans-serif }
+header, #transport { display: flex; align-items: center; gap: 12px; padding: 8px 14px; background: var(--panel) }
+header { border-bottom: 1px solid var(--line) }
+.grow { flex: 1 }
+button { font: inherit; color: inherit; background: #2a3036; border: 1px solid var(--line); border-radius: 7px; padding: 4px 12px; cursor: pointer }
+button:hover { background: #343b42 } button:disabled { opacity: .5; cursor: default }
+button.primary, button[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: #062320; font-weight: 600 }
+nav { display: flex; gap: 6px }
+#stage { position: relative; display: grid; place-items: center; padding: 20px; overflow: hidden }
+#canvas { box-shadow: 0 8px 40px #0008; display: block }
+#toast { position: absolute; bottom: 14px; margin: 0; padding: 7px 16px; border-radius: 99px; background: var(--panel); border: 1px solid var(--line) }
+#timeline { background: var(--panel); border-top: 1px solid var(--line); overflow: auto; position: relative }
+#transport { position: sticky; top: 0; z-index: 3 }
+#clock { font-variant-numeric: tabular-nums; color: var(--dim) }
+code { color: var(--dim); cursor: pointer; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+#ruler { height: 18px; margin: 0 14px 4px var(--name); background: #262c31; position: relative; cursor: ew-resize; border-radius: 4px; touch-action: none }
+#head { position: absolute; top: 0; left: 0; width: 2px; height: 18px; background: var(--accent); pointer-events: none }
+.row { display: grid; grid-template-columns: var(--name) 1fr; align-items: center; height: 22px; padding-right: 14px }
+.row > span { padding: 0 10px 0 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim) }
+.track { position: relative; height: 16px }
+.bar { position: absolute; height: 100%; border-radius: 4px; background: #3b4750 }
+.bar.video, .bar.audio { background: #285e59 } .bar.text { background: #544a6b }
+.key { position: absolute; top: 4px; width: 8px; height: 8px; margin-left: -4px; rotate: 45deg; background: #f0c36a }

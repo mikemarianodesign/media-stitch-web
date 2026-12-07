@@ -1,0 +1,31 @@
+{
+  "name": "media-stitch-web",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "A local, agent-first tool for animated social posts and short video ads.",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "start": "vite build --logLevel warn && node src/server/main.ts",
+    "serve": "node src/server/main.ts",
+    "build": "vite build",
+    "check": "tsc --noEmit",
+    "test": "node --test 'test/*.test.ts'"
+  },
+  "dependencies": {
+    "@expo-google-fonts/inter": "^0.4.2",
+    "@expo-google-fonts/space-grotesk": "^0.4.1",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "canvaskit-wasm": "^0.42.0",
+    "image-size": "^2.3.0",
+    "mediabunny": "^1.66.5",
+    "vite": "^8.4.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}

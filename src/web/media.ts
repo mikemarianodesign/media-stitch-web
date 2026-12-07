@@ -1,0 +1,149 @@
+// Pictures, clips and sound for the open file, by media filename.
+
+import type { Image } from 'canvaskit-wasm'
+import { ALL_FORMATS, CanvasSink, Input, UrlSource, type InputVideoTrack } from 'mediabunny'
+import { FPS, isVisible, layerEnd, sourceTime, type Board, type Layer } from '../core/model.ts'
+import type { Assets, Renderer } from '../render/skia.ts'
+
+type Frame = HTMLCanvasElement | OffscreenCanvas
+const url = (file: string, project: string) => `/media/${encodeURIComponent(project)}/${encodeURIComponent(file)}`
+
+export class Media {
+  project = ''
+  private renderer: Renderer
+  private images = new Map<string, Promise<Image>>()
+  private loaded = new Map<string, Image>()
+  private tracks = new Map<string, Promise<InputVideoTrack>>()
+  private sounds = new Map<string, Promise<AudioBuffer | null>>()
+
+  constructor(renderer: Renderer) { this.renderer = renderer }
+
+  open(project: string) {
+    if (project === this.project) return
+    this.project = project
+    for (const i of this.loaded.values()) i.delete()
+    for (const m of [this.images, this.loaded, this.tracks, this.sounds]) m.clear()
+  }
+
+  private loadImage(file: string): Promise<Image> {
+    let p = this.images.get(file)
+    if (!p) {
+      p = (async () => {
+        const el = new window.Image()
+        el.src = url(file, this.project)
+        await el.decode()
+        let source: CanvasImageSource = el
+        if (file.toLowerCase().endsWith('.svg')) {
+          // A vector is drawn large first, or it is drawn at its tiny declared size and goes soft.
+          const k = 2048 / Math.max(el.naturalWidth, el.naturalHeight)
+          const c = document.createElement('canvas')
+          c.width = el.naturalWidth * k; c.height = el.naturalHeight * k
+          c.getContext('2d')!.drawImage(el, 0, 0, c.width, c.height)
+          source = c
+        }
+        const img = this.renderer.ck.MakeImageFromCanvasImageSource(source)
+        this.loaded.set(file, img)
+        return img
+      })()
+      this.images.set(file, p)
+    }
+    return p
+  }
+
+  private track(file: string): Promise<InputVideoTrack> {
+    let p = this.tracks.get(file)
+    if (!p) {
+      p = new Input({ formats: ALL_FORMATS, source: new UrlSource(new URL(url(file, this.project), location.href)) })
+        .getPrimaryVideoTrack().then(t => t ?? Promise.reject(new Error(`${file} has no picture`)))
+      this.tracks.set(file, p)
+    }
+    return p
+  }
+
+  sound(file: string): Promise<AudioBuffer | null> {
+    let p = this.sounds.get(file)
+    if (!p) {
+      p = fetch(url(file, this.project)).then(r => r.arrayBuffer())
+        .then(b => new OfflineAudioContext(2, 1, 48000).decodeAudioData(b)).catch(() => null)
+      this.sounds.set(file, p)
+    }
+    return p
+  }
+
+  async loadImages(board: Board) {
+    await Promise.all(board.layers.filter(l => l.type === 'image' && l.media).map(l => this.loadImage(l.media!).catch(() => {})))
+  }
+
+  assets(frames: Map<string, Frame>): Assets {
+    return { image: l => this.loaded.get(l.media ?? ''), frame: l => frames.get(l.id) }
+  }
+
+  /** Exact frames for one moment: for a screenshot, or a paused playhead. */
+  async framesAt(board: Board, t: number, maxSide?: number): Promise<Map<string, Frame>> {
+    const out = new Map<string, Frame>()
+    await Promise.all(clips(board).filter(l => isVisible(l, board, t)).map(async l => {
+      const sink = await this.sink(l, maxSide)
+      const f = await sink.getCanvas(sourceTime(l, t))
+      if (f) out.set(l.id, f.canvas)
+    }))
+    return out
+  }
+
+  /** Every frame of every clip, forwards, decoding each only once. */
+  async *sequence(board: Board): AsyncGenerator<{ n: number; t: number; frames: Map<string, Frame> }> {
+    const total = Math.round(board.duration * FPS)
+    const readers = await Promise.all(clips(board).map(async l => {
+      const wanted: number[] = []
+      for (let n = 0; n < total; n++) if (isVisible(l, board, n / FPS)) wanted.push(sourceTime(l, n / FPS))
+      return { l, it: (await this.sink(l)).canvasesAtTimestamps(wanted), last: undefined as Frame | undefined }
+    }))
+    try {
+      for (let n = 0; n < total; n++) {
+        const t = n / FPS, frames = new Map<string, Frame>()
+        for (const r of readers) {
+          if (!isVisible(r.l, board, t)) continue
+          const next = await r.it.next()
+          if (!next.done && next.value) r.last = next.value.canvas
+          if (r.last) frames.set(r.l.id, r.last)
+        }
+        yield { n, t, frames }
+      }
+    } finally {
+      for (const r of readers) await r.it.return()
+    }
+  }
+
+  async sink(l: Layer, maxSide?: number): Promise<CanvasSink> {
+    const track = await this.track(l.media!)
+    const alpha = await track.canBeTransparent()
+    const w = await track.getDisplayWidth(), h = await track.getDisplayHeight()
+    if (!maxSide || Math.max(w, h) <= maxSide) return new CanvasSink(track, { alpha, poolSize: 3 })
+    return new CanvasSink(track, w > h ? { alpha, poolSize: 3, width: maxSide } : { alpha, poolSize: 3, height: maxSide })
+  }
+
+  /** Put the board's sound on an audio context, starting from board time `from` at context time `at`. */
+  async schedule(ctx: BaseAudioContext, board: Board, from: number, at: () => number): Promise<AudioBufferSourceNode[]> {
+    const { valueAt } = await import('../core/keyframes.ts')
+    const parts = await Promise.all(board.layers
+      .filter(l => (l.type === 'video' || l.type === 'audio') && l.media && !l.muted && !l.hidden)
+      .map(async l => ({ l, buffer: await this.sound(l.media!) })))
+    const t0 = at(), nodes: AudioBufferSourceNode[] = []
+    for (const { l, buffer } of parts) {
+      const end = layerEnd(l, board), begin = Math.max(from, l.start)
+      if (!buffer || begin >= end) continue
+      const node = ctx.createBufferSource(), gain = ctx.createGain()
+      node.buffer = buffer
+      node.playbackRate.value = l.speed
+      // The level is sampled, not ramped between keys, so a fade follows its own easing.
+      gain.gain.setValueAtTime(valueAt(l, 'volume', begin), t0 + begin - from)
+      if (l.keys.some(k => k.values.volume !== undefined))
+        for (let t = begin; t < end; t += 1 / FPS) gain.gain.linearRampToValueAtTime(valueAt(l, 'volume', t), t0 + t - from)
+      node.connect(gain).connect(ctx.destination)
+      node.start(t0 + begin - from, l.trimStart + (begin - l.start) * l.speed, (end - begin) * l.speed)
+      nodes.push(node)
+    }
+    return nodes
+  }
+}
+
+export const clips = (b: Board) => b.layers.filter(l => l.type === 'video' && l.media && !l.hidden)

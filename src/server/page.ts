@@ -1,0 +1,77 @@
+// The browser tab. It does all the drawing; the server asks and it posts back.
+
+import type { ServerResponse } from 'node:http'
+import { newID, type Board, type Doc } from '../core/model.ts'
+import type { Store } from './store.ts'
+
+interface Job { id: string; path?: string; error?: string; done: Promise<unknown> }
+
+export class Page {
+  private tabs: ServerResponse[] = []
+  private waiting = new Map<string, { tab: ServerResponse; ok: (v: any) => void; fail: (e: Error) => void }>()
+  private jobs = new Map<string, Job>()
+  private store: Store
+  private address: string
+
+  constructor(store: Store, address: string) { this.store = store; this.address = address }
+
+  join(res: ServerResponse) {
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' })
+    this.tabs.push(res)
+    this.send(res, this.state())
+    res.on('close', () => {
+      this.tabs = this.tabs.filter(t => t !== res)
+      for (const [id, w] of this.waiting) if (w.tab === res) { this.waiting.delete(id); w.fail(new Error('The browser tab was closed')) }
+    })
+  }
+
+  get open() { return this.tabs.length > 0 }
+  private send(tab: ServerResponse, m: unknown) { tab.write(`data: ${JSON.stringify(m)}\n\n`) }
+  private state(note?: string) { return { type: 'doc', project: this.store.project ?? '', doc: this.store.doc, note } }
+  show(note?: string) { for (const t of this.tabs) this.send(t, this.state(note)) }
+
+  /** Ask the newest tab. */
+  private ask(m: object, seconds: number): Promise<any> {
+    const tab = this.tabs.at(-1)
+    if (!tab) return Promise.reject(new Error(`Open ${this.address} in Chrome first; the page does the drawing`))
+    const id = newID()
+    return new Promise((ok, reject) => {
+      const timer = setTimeout(() => { this.waiting.delete(id); reject(new Error('The browser tab did not answer')) }, seconds * 1000)
+      this.waiting.set(id, { tab, ok: v => { clearTimeout(timer); ok(v) }, fail: e => { clearTimeout(timer); reject(e) } })
+      this.send(tab, { type: 'job', id, ...m })
+    })
+  }
+
+  answer(id: string, body: Buffer, type: string): boolean {
+    const w = this.waiting.get(id)
+    if (!w) return false
+    this.waiting.delete(id)
+    if (type.startsWith('video/')) w.ok(body)
+    else {
+      const j = JSON.parse(body.toString())
+      j.error ? w.fail(new Error(j.error)) : w.ok(j)
+    }
+    return true
+  }
+
+  screenshot(doc: Doc, board: Board, times: number[], width: number): Promise<{ images: string[]; warnings: string[] }> {
+    return this.ask({ kind: 'screenshot', doc, board: board.id, times, width }, 50)
+  }
+
+  export(doc: Doc, project: string, board: Board): string {
+    const job: Job = { id: newID(), done: Promise.resolve() }
+    const name = doc.boards.length > 1 ? `${doc.boards.indexOf(board) + 1} ${board.name}` : doc.name
+    job.done = this.ask({ kind: 'export', doc, board: board.id }, 3600)
+      .then(async data => { job.path = await this.store.writeExport(project, name, data) })
+      .catch(e => { job.error = e.message })
+    this.jobs.set(job.id, job)
+    return job.id
+  }
+
+  async wait(id: string, seconds: number): Promise<Job> {
+    const job = this.jobs.get(id)
+    if (!job) throw new Error(`No job ${id}`)
+    await Promise.race([job.done, new Promise(r => setTimeout(r, seconds * 1000))])
+    return job
+  }
+}

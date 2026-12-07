@@ -1,0 +1,215 @@
+// The one renderer. The canvas, get_screenshot and the MP4 all call drawBoard, so they
+// cannot disagree. If a board must be drawn some new way, add to this; never fork it.
+
+import type { Canvas, CanvasKit, Image, Paint, Paragraph, Surface, TypefaceFontProvider } from 'canvaskit-wasm'
+import { resolve, rgba } from '../core/keyframes.ts'
+import { isVisible, type Board, type Fill, type Layer } from '../core/model.ts'
+
+export interface Assets {
+  image(layer: Layer): Image | undefined
+  /** The clip's frame for the moment being drawn. */
+  frame(layer: Layer): HTMLCanvasElement | OffscreenCanvas | undefined
+}
+
+/** Skia objects live in wasm memory and are not collected: everything made for a frame is freed after it. */
+class Scope {
+  private made: { delete(): void }[] = []
+  keep<T extends { delete(): void }>(x: T): T { this.made.push(x); return x }
+  free() { for (const x of this.made) x.delete(); this.made = [] }
+}
+
+export class Renderer {
+  readonly ck: CanvasKit
+  private fonts: TypefaceFontProvider
+  readonly families = new Set<string>()
+
+  constructor(ck: CanvasKit) {
+    this.ck = ck
+    this.fonts = ck.TypefaceFontProvider.Make()
+  }
+
+  addFont(family: string, data: ArrayBuffer) {
+    this.fonts.registerFont(data, family)
+    this.families.add(family)
+  }
+
+  /** `scale` is pixels per board point. */
+  drawBoard(surface: Surface, board: Board, t: number, assets: Assets, scale: number) {
+    const s = new Scope()
+    const canvas = surface.getCanvas()
+    canvas.save()
+    canvas.clear(this.ck.BLACK)
+    canvas.scale(scale, scale)
+    const bounds = this.ck.XYWHRect(0, 0, board.width, board.height)
+    canvas.clipRect(bounds, this.ck.ClipOp.Intersect, false)
+    canvas.drawRect(bounds, this.paint(s, board.background, board.width, board.height, 0, 0))
+    for (const raw of board.layers) {
+      if (raw.type === 'audio' || !isVisible(raw, board, t)) continue
+      this.drawLayer(s, surface, canvas, resolve(raw, t), assets)
+    }
+    canvas.restore()
+    surface.flush()
+    s.free()
+  }
+
+  private drawLayer(s: Scope, surface: Surface, canvas: Canvas, l: Layer, assets: Assets) {
+    if (l.opacity <= 0.001 || l.scale <= 0) return
+    const ck = this.ck
+    const [w, h] = l.size
+    canvas.save()
+    canvas.translate(l.center[0], l.center[1])
+    // Scale and turn about the anchor.
+    const px = (l.anchor[0] - 0.5) * w, py = (l.anchor[1] - 0.5) * h
+    canvas.translate(px, py)
+    canvas.rotate(l.rotation, 0, 0)
+    canvas.scale(l.scale, l.scale)
+    canvas.translate(-px, -py)
+
+    // Opacity, blend, blur and shadow act on the finished layer as one picture.
+    const group = l.opacity < 0.999 || l.blend !== 'normal' || l.blur > 0.05 || l.shadow
+    if (group) {
+      const p = s.keep(new ck.Paint())
+      p.setAlphaf(l.opacity)
+      p.setBlendMode({ normal: ck.BlendMode.SrcOver, multiply: ck.BlendMode.Multiply, screen: ck.BlendMode.Screen, overlay: ck.BlendMode.Overlay, plus: ck.BlendMode.Plus }[l.blend])
+      let f = l.blur > 0.05 ? s.keep(ck.ImageFilter.MakeBlur(l.blur, l.blur, ck.TileMode.Decal, null)) : null
+      if (l.shadow) f = s.keep(ck.ImageFilter.MakeDropShadow(l.shadow.x, l.shadow.y, l.shadow.blur / 2, l.shadow.blur / 2, this.color(l.shadow.color), f))
+      if (f) p.setImageFilter(f)
+      canvas.saveLayer(p)
+    }
+
+    const rect = ck.XYWHRect(-w / 2, -h / 2, w, h)
+    const r = Math.min(l.cornerRadius, w / 2, h / 2)
+    const shape = ck.RRectXY(rect, r, r)
+    switch (l.type) {
+      case 'text': this.drawText(s, canvas, l); break
+      case 'ellipse': canvas.drawOval(rect, this.paint(s, l.fill, w, h, -w / 2, -h / 2)); break
+      case 'rectangle': canvas.drawRRect(shape, this.paint(s, l.fill, w, h, -w / 2, -h / 2)); break
+      case 'image': case 'video': {
+        const src = l.type === 'video' ? assets.frame(l) : undefined
+        const img = src ? surface.makeImageFromTextureSource(src as unknown as TexImageSource as HTMLVideoElement, undefined, true) : l.type === 'image' ? assets.image(l) : undefined
+        if (src && img) s.keep(img)
+        canvas.save()
+        canvas.clipRRect(shape, ck.ClipOp.Intersect, true)
+        if (img) {
+          const iw = img.width(), ih = img.height()
+          const k = l.sizing === 'fit' ? Math.min(w / iw, h / ih) : Math.max(w / iw, h / ih)
+          const p = s.keep(new ck.Paint())
+          canvas.drawImageRectOptions(img, ck.XYWHRect(0, 0, iw, ih), ck.XYWHRect(-iw * k / 2, -ih * k / 2, iw * k, ih * k), ck.FilterMode.Linear, src ? ck.MipmapMode.None : ck.MipmapMode.Linear, p)
+        } else canvas.drawRect(rect, this.paint(s, '#8886', w, h, 0, 0))
+        canvas.restore()
+      }
+    }
+    if (l.stroke && l.stroke.width > 0 && l.type !== 'text') {
+      const p = this.paint(s, l.stroke.color, w, h, 0, 0)
+      p.setStyle(ck.PaintStyle.Stroke)
+      p.setStrokeWidth(l.stroke.width)
+      // Inside the box, so the stroke never reaches past what the frame says.
+      const i = l.stroke.width / 2
+      const inset = ck.XYWHRect(-w / 2 + i, -h / 2 + i, w - 2 * i, h - 2 * i)
+      if (l.type === 'ellipse') canvas.drawOval(inset, p)
+      else canvas.drawRRect(ck.RRectXY(inset, Math.max(r - i, 0), Math.max(r - i, 0)), p)
+    }
+    if (group) canvas.restore()
+    canvas.restore()
+  }
+
+  // MARK: text
+
+  private paragraph(l: Layer): Paragraph {
+    const ck = this.ck, W = ck.FontWeight
+    const weights = [W.Thin, W.ExtraLight, W.Light, W.Normal, W.Medium, W.SemiBold, W.Bold, W.ExtraBold, W.Black]
+    const style = new ck.ParagraphStyle({
+      textAlign: { left: ck.TextAlign.Left, center: ck.TextAlign.Center, right: ck.TextAlign.Right }[l.align],
+      textStyle: {
+        color: this.color(l.textColor), fontFamilies: [l.font, 'Inter'], fontSize: l.fontSize,
+        fontStyle: { weight: weights[Math.round(l.weight / 100) - 1]! },
+        heightMultiplier: l.lineHeight, halfLeading: true,
+        letterSpacing: l.letterSpacing / 100 * l.fontSize,
+      },
+    })
+    const b = ck.ParagraphBuilder.MakeFromFontProvider(style, this.fonts)
+    b.addText(l.text)
+    const p = b.build()
+    p.layout(l.size[0])
+    b.delete()
+    return p
+  }
+
+  /** How big the words come out, for telling an agent when they do not fit their box. */
+  measure(l: Layer): { width: number; height: number } {
+    const p = this.paragraph(l)
+    const m = { width: p.getLongestLine(), height: p.getHeight() }
+    p.delete()
+    return m
+  }
+
+  private drawText(s: Scope, canvas: Canvas, l: Layer) {
+    const ck = this.ck
+    const p = s.keep(this.paragraph(l))
+    const x = -l.size[0] / 2, y = -p.getHeight() / 2
+    if (!l.revealStyle || l.reveal >= 1) { canvas.drawParagraph(p, x, y); return }
+    if (l.reveal <= 0) return
+
+    // Each unit is the whole paragraph seen through that unit's own box.
+    const units = this.units(p, l)
+    const n = units.length
+    const window = n > 1 ? 1 / n + (1 - 1 / n) * 0.55 : 1
+    const stagger = n > 1 ? (1 - window) / (n - 1) : 0
+    units.forEach((u, i) => {
+      const raw = Math.min(Math.max((l.reveal - i * stagger) / window, 0), 1)
+      if (raw <= 0) return
+      const e = 1 - (1 - raw) ** 3
+      const pad = l.fontSize * 0.3
+      canvas.save()
+      const cx = x + (u[0] + u[2]) / 2, cy = y + (u[1] + u[3]) / 2
+      if (l.revealStyle === 'rise') canvas.translate(0, (1 - e) * l.fontSize * 0.6)
+      if (l.revealStyle === 'pop') { canvas.translate(cx, cy); canvas.scale(0.5 + e * 0.5, 0.5 + e * 0.5); canvas.translate(-cx, -cy) }
+      if (l.revealStyle !== 'typewriter') {
+        const a = s.keep(new ck.Paint())
+        a.setAlphaf(e)
+        if (l.revealStyle === 'blur' && e < 0.99) a.setImageFilter(s.keep(ck.ImageFilter.MakeBlur((1 - e) * l.fontSize * 0.3, (1 - e) * l.fontSize * 0.3, ck.TileMode.Decal, null)))
+        canvas.saveLayer(a)
+      }
+      canvas.clipRect(ck.LTRBRect(x + u[0], y + u[1] - pad, x + u[2], y + u[3] + pad), ck.ClipOp.Intersect, true)
+      canvas.drawParagraph(p, x, y)
+      if (l.revealStyle !== 'typewriter') canvas.restore()
+      canvas.restore()
+    })
+  }
+
+  private units(p: Paragraph, l: Layer): number[][] {
+    const ck = this.ck
+    const rects = (a: number, b: number) => p.getRectsForRange(a, b, ck.RectHeightStyle.Tight, ck.RectWidthStyle.Tight).map(r => [...r.rect])
+    if (l.revealUnit === 'line') return p.getLineMetrics().map(m => [0, m.baseline - m.ascent, l.size[0], m.baseline + m.descent])
+    const pattern = l.revealUnit === 'word' ? /\S+/g : /\S/gu
+    return [...l.text.matchAll(pattern)].flatMap(m => {
+      // Words get a little room at the sides for overhang; letters would show their neighbours.
+      const pad = l.revealUnit === 'word' ? l.fontSize * 0.06 : 0
+      return rects(m.index, m.index + m[0].length).map(([a, b, c, d]) => [a! - pad, b!, c! + pad, d!])
+    })
+  }
+
+  // MARK: paint
+
+  private color(hex: string) { const [r, g, b, a] = rgba(hex); return this.ck.Color(r, g, b, a / 255) }
+
+  private paint(s: Scope, fill: Fill, w: number, h: number, x: number, y: number): Paint {
+    const ck = this.ck
+    const p = s.keep(new ck.Paint())
+    p.setAntiAlias(true)
+    if (typeof fill === 'string') { p.setColor(this.color(fill)); return p }
+    const colors = fill.colors.map(c => this.color(c))
+    const stops = fill.stops ?? colors.map((_, i) => i / (colors.length - 1))
+    const cx = x + w / 2, cy = y + h / 2
+    if (fill.kind === 'radial') {
+      // Elliptical, so a soft glow reaches nothing exactly at the edge of its box.
+      const m = ck.Matrix.multiply(ck.Matrix.translated(cx, cy), ck.Matrix.scaled(1, h / w))
+      p.setShader(s.keep(ck.Shader.MakeRadialGradient([0, 0], w / 2, colors, stops, ck.TileMode.Clamp, m)))
+    } else {
+      const a = (fill.angle ?? 90) * Math.PI / 180, dx = Math.cos(a), dy = Math.sin(a)
+      const reach = (Math.abs(dx) * w + Math.abs(dy) * h) / 2
+      p.setShader(s.keep(ck.Shader.MakeLinearGradient([cx - dx * reach, cy - dy * reach], [cx + dx * reach, cy + dy * reach], colors, stops, ck.TileMode.Clamp)))
+    }
+    return p
+  }
+}
