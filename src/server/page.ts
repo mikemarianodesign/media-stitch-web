@@ -2,6 +2,7 @@
 
 import type { ServerResponse } from 'node:http'
 import { moves, newID, type Board, type Doc } from '../core/model.ts'
+import { made, type Made } from '../core/critique.ts'
 import type { Store } from './store.ts'
 
 export const FORMATS = ['mp4', 'png', 'jpg'] as const
@@ -14,6 +15,8 @@ export class Page {
   private jobs = new Map<string, Job>()
   /** Files with an export under way, which has to be able to find its folder at the end. */
   readonly exporting: string[] = []
+  /** What is in each video exported since this started. */
+  private made = new Map<string, Made>()
   readonly watching = new Map<string, string>()
   private store: Store
   private address: string
@@ -67,11 +70,11 @@ export class Page {
     return this.ask({ kind: 'screenshot', doc, board: board.id, times, width, ...o }, 50)
   }
 
-  critique(path: string, hits: number[], look: { from?: number; to?: number; times?: number[] } | null, footage = false): Promise<{ findings: string; images: { name: string; data: string }[] }> {
+  critique(path: string, hits: number[], look: { from?: number; to?: number; times?: number[]; grid?: boolean } | null, o: { footage?: boolean; sheets?: string[] } = {}): Promise<{ findings: string; images: { name: string; data: string }[] }> {
     // The page can be sent only a file it has been asked to watch.
     const key = newID()
     this.watching.set(key, path)
-    return this.ask({ kind: 'critique', url: `/api/watch/${key}`, hits, look, footage }, 180).finally(() => this.watching.delete(key))
+    return this.ask({ kind: 'critique', url: `/api/watch/${key}`, hits, look, footage: !!o.footage, sheets: o.sheets ?? ['contact', 'phone', 'cuts', 'moves'], known: look || o.footage ? null : this.made.get(path) ?? null }, 180).finally(() => this.watching.delete(key))
   }
 
   export(doc: Doc, project: string, board: Board, o: Output = {}): string {
@@ -82,7 +85,7 @@ export class Page {
     const at = format !== 'mp4' && o.time !== undefined && moves(board) ? ` ${time.toFixed(2)}s` : ''
     const name = o.name?.replace(new RegExp(`\\.${format}$`, 'i'), '') || (doc.boards.length > 1 ? `${doc.boards.indexOf(board) + 1} ${board.name}` : project) + at
     job.done = this.ask(format === 'mp4' ? { kind: 'export', doc, board: board.id, asMixed: !!o.asMixed } : { kind: 'picture', doc, board: board.id, format, time, scale: o.scale ?? 1 }, 3600)
-      .then(async data => { job.path = await this.store.writeExport(project, name, data, format) })
+      .then(async data => { job.path = await this.store.writeExport(project, name, data, format); if (format === 'mp4') this.made.set(job.path, made(board)) })
       .catch(e => { job.error = e.message })
       .finally(() => { this.exporting.splice(this.exporting.indexOf(project), 1) })
     this.exporting.push(project)

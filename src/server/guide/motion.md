@@ -21,18 +21,19 @@ A still device on a flat gradient with hard cuts looks unfinished. Build these i
 
 - In: blur 18 to 0, scale 1.18 to 1, opacity 0 to 1 over 0.32 s, easing overshoot. Out: blur 0 to 14 and opacity to 0 over 0.2 s.
 - The HOOK headline is the exception: whole and sharp on frame 0, with only a small settle (scale 1.08 to 1).
-- So is every headline on a HARD CUT: there on the cut's first frame, with scale 1.16 to 1 and no fade. Fading in from the cut leaves frames with no words.
+- So is every headline on a HARD CUT: there on the cut's first frame, with scale 1.16 to 1 over 0.35 s, easing overshoot, and no fade. (snap is all but over in two frames.) Fading in from the cut leaves frames with no words.
 - Two headlines are never readable at once. Crossfading scenes does that, so cut, slide or whip instead.
 - Small lines: revealStyle "rise" by word. Kickers above a headline: "typewriter".
 
 ## Footage
 
-- To land a moment of the source on a moment of the board: trimStart = source moment - (board moment - start) x speed.
+- To land a moment of the source on a moment of the board, such as a tap on a beat: sync [source seconds, board seconds].
 - A clip starts ON the action: within 0.3 s of something happening. Use speed to fit two or three of it in.
 - Back-to-back clips share a time: one's end is the next one's start, since end is exclusive.
 - Punch in: set anchor to the point that matters, then key scale 1 to 1.25 with snap. Or key crop, a push that leaves the frame where it is.
 - A hit: scale 0.94 to 1 with overshoot, plus three rotation keys over 0.3 s for a shake.
-- Show the interesting part, not the whole phone, when the part that matters would be small. Put the video in a frame, bigger than the frame so the app's buttons fall outside it, or set crop. Read the colour at the footage's edges with get_screenshot's colors and make the scene's fill that, and fade the join with a frame whose mask is on and whose fill is a gradient to transparent.
+- Show the interesting part, not the whole phone, when the part that matters would be small. critique with footage, times and grid rules a frame of it in pixels; give that part as cropPixels, in a box of the same shape. Read the colour at the footage's edges with get_screenshot's colors and make the scene's fill that, and fade the join with a frame whose mask is on and whose fill is a gradient to transparent.
+- Recordings seldom show the finger. Where a tap really happens, put a ring on it: an ellipse with a white stroke and no fill (fill "#00000000"), about 120 across, scale 0.4 to 1.4 and opacity 1 to 0 over 0.35 s. If the footage is dark, still or all one picture, say so and ask for a better recording: say what to open, and to leave a second between taps.
 - Show only what the words say. If it says snow, snow must be plain to see.
 - Leave out people's private details: names, places, dates, results.
 - Hold a moment with freeze.
@@ -57,5 +58,7 @@ Make each scene one frame as big as the board, with everything in it, so that it
 Each goes to the back, so the one on its way out is in front. The next is already there underneath; nothing is ever empty. Then add the rest with in: "Scene 1".
 
 ## The end
+
+Store badges: the official artwork only, never redrawn, and only for the stores it is really in. If you cannot tell, ask, or end on its name and "Download free".
 
 Everything lands by 1.1 s into the end card and stops moving 1.5 s before the end, sparkles and pulses included.

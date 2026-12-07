@@ -556,7 +556,7 @@ startSettings(() => loadFonts())
 async function job(m: any) {
   try {
     if (m.kind === 'critique') {
-      await post(`/api/result/${m.id}`, await critique(m.url, m.hits, m.look, m.footage, f => toast(`Watching the video: ${Math.round(f * 100)}%`, true)))
+      await post(`/api/result/${m.id}`, await critique(m.url, m.hits, m.look, m.footage, m.known, m.sheets, f => toast(`Watching the video: ${Math.round(f * 100)}%`, true)))
       return toast('Watched the video')
     }
     if (m.kind === 'cutout') {

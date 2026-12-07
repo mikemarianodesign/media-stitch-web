@@ -1,12 +1,13 @@
 // Watch a finished video and lay it out as sheets, for an agent to judge.
 
 import { ALL_FORMATS, Input, UrlSource, VideoSampleSink } from 'mediabunny'
-import { RATE, Watcher, findings, loudness, onsets } from '../core/critique.ts'
+import { RATE, Watcher, findings, loudness, onsets, type Made } from '../core/critique.ts'
 
 /** A closer look at part of it: frames across from-to, and the frames around each of times. */
-export interface Look { from?: number; to?: number; times?: number[] }
+export interface Look { from?: number; to?: number; times?: number[]; grid?: boolean }
+export const SHEETS = ['contact', 'phone', 'cuts', 'moves'] as const
 
-export async function critique(address: string, hits: number[], look: Look | null, footage: boolean, progress: (f: number) => void) {
+export async function critique(address: string, hits: number[], look: Look | null, footage: boolean, known: Made | null, wanted: readonly string[], progress: (f: number) => void) {
   const input = new Input({ formats: ALL_FORMATS, source: new UrlSource(new URL(address, location.href)) })
   try {
     const track = await input.getPrimaryVideoTrack()
@@ -18,16 +19,16 @@ export async function critique(address: string, hits: number[], look: Look | nul
 
     const tall = height > width, last = Math.max(0, duration - 1 / RATE), within = (t: number) => Math.max(0, Math.min(t, last))
     /** As many frames, evenly from one moment to another; never the same one twice. */
-    const spread = (a: number, b: number, most: number, least = 1) => { const n = Math.max(least, Math.min(most, Math.round((b - a) * RATE) + 1)); return Array.from({ length: n }, (_, i) => within(a + (b - a) * i / Math.max(n - 1, 1))) }
+    const spread = (a: number, b: number, most: number, least = 1) => { const n = Math.max(least, Math.min(most, Math.round((b - a) * RATE) + 1)); return Array.from({ length: n }, (_, i) => within(Math.round((a + (b - a) * i / Math.max(n - 1, 1)) * RATE) / RATE)) }
     const images: { name: string; data: string }[] = []
     const sheet = async (name: string, at: number[], tile: number, columns: number, marked?: number) => {
-      const h = Math.round(tile * height / width), label = 18
-      const c = context(tile * Math.min(columns, at.length), Math.ceil(at.length / columns) * (h + label))
+      const h = Math.round(tile * height / width), label = 18, gap = 5
+      const c = context((tile + gap) * Math.min(columns, at.length) - gap, Math.ceil(at.length / columns) * (h + label))
       c.fillStyle = '#111'; c.fillRect(0, 0, c.canvas.width, c.canvas.height)
       c.font = '12px sans-serif'; c.strokeStyle = '#ff3b30'; c.lineWidth = 3
       let i = 0
       for await (const f of sink.samplesAtTimestamps(at.map(t => begin + t + 0.5 / RATE))) {
-        const x = i % columns * tile, y = Math.floor(i / columns) * (h + label)
+        const x = i % columns * (tile + gap), y = Math.floor(i / columns) * (h + label)
         if (f) { f.draw(c, x, y, tile, h); f.close() }
         c.fillStyle = '#ccc'; c.fillText(`${at[i]!.toFixed(2)}s`, x + 4, y + h + 13)
         if (i % columns === marked) c.strokeRect(x + 1.5, y + 1.5, tile - 3, h - 3)
@@ -35,6 +36,28 @@ export async function critique(address: string, hits: number[], look: Look | nul
       }
       const data = (c.canvas as HTMLCanvasElement).toDataURL('image/jpeg', 0.85)
       images.push({ name, data: data.slice(data.indexOf(',') + 1) })
+    }
+    if (look?.grid) {
+      // One at a time and large, ruled in the video's own pixels, to measure what is where.
+      for (const t of look.times ?? [0]) {
+        const k = Math.min(1, 1000 / Math.max(width, height)), c = context(Math.round(width * k), Math.round(height * k)), f = await sink.getSample(begin + within(t) + 0.5 / RATE)
+        if (f) { f.draw(c, 0, 0, c.canvas.width, c.canvas.height); f.close() }
+        c.font = '11px sans-serif'
+        const label = (s: string, x: number, y: number) => { c.fillStyle = '#000a'; c.fillRect(x, y, c.measureText(s).width + 6, 14); c.fillStyle = '#fff'; c.fillText(s, x + 3, y + 11) }
+        for (let v = 0; v < Math.max(width, height); v += 100) {
+          const p = Math.round(v * k) + 0.5
+          for (const colour of ['#0008', '#fff6']) {
+            c.strokeStyle = colour; c.setLineDash(colour === '#0008' ? [] : [4, 4]); c.beginPath()
+            if (v < width) { c.moveTo(p, 0); c.lineTo(p, c.canvas.height) }
+            if (v < height) { c.moveTo(0, p); c.lineTo(c.canvas.width, p) }
+            c.stroke()
+          }
+        }
+        for (let v = 0; v < Math.max(width, height); v += 200) { if (v < width) label(String(v), v * k, 0); if (v && v < height) label(String(v), 0, v * k) }
+        const data = (c.canvas as HTMLCanvasElement).toDataURL('image/jpeg', 0.85)
+        images.push({ name: `${t}s, in pixels`, data: data.slice(data.indexOf(',') + 1) })
+      }
+      return { images, findings: `- ${width}x${height}, ${duration.toFixed(2)} s; the grid is every 100 pixels of it` }
     }
     if (look) {
       const wide = tall ? 220 : 400, across = tall ? 8 : 4
@@ -60,17 +83,17 @@ export async function critique(address: string, hits: number[], look: Look | nul
       }
       if (++n % 15 === 0) progress(n / total)
     }
-    const picture = watcher.result()
+    const picture = watcher.result(known?.cuts)
 
     const every = Math.max(1, Math.ceil(duration / 20)) / 2
     const times = Array.from({ length: Math.ceil(duration / every) }, (_, i) => i * every)
-    await sheet('contact', times, tall ? 180 : 360, tall ? 8 : 4)
-    await sheet('phone', times, tall ? 108 : 180, tall ? 10 : 6)
+    if (wanted.includes('contact')) await sheet('contact', times, tall ? 180 : 360, tall ? 8 : 4)
+    if (wanted.includes('phone')) await sheet('phone', times, tall ? 108 : 180, tall ? 10 : 6)
     // Three frames before each cut and four after, a few cuts to a sheet.
-    for (let i = 0; i < Math.min(picture.cuts.length, 15); i += 5)
+    if (wanted.includes('cuts')) for (let i = 0; i < Math.min(picture.cuts.length, 15); i += 5)
       await sheet(`cuts ${i / 5 + 1}`, picture.cuts.slice(i, i + 5).flatMap(t => Array.from({ length: 8 }, (_, k) => Math.max(0, Math.min(t + (k - 3) / RATE, duration - 1 / RATE)))), tall ? 120 : 180, 8, 3)
 
-    for (let i = 0; i < Math.min(picture.moves.length, 15); i += 5)
+    if (wanted.includes('moves')) for (let i = 0; i < Math.min(picture.moves.length, 15); i += 5)
       await sheet(`fast moves ${i / 5 + 1}`, picture.moves.slice(i, i + 5).flatMap(([a, b]) => spread(a - 2 / RATE, b + 2 / RATE, 8, 8)), tall ? 120 : 180, 8)
 
     const hasSound = !!await input.getPrimaryAudioTrack()
@@ -81,6 +104,7 @@ export async function critique(address: string, hits: number[], look: Look | nul
       images,
       findings: findings({
         width, height, duration, picture, busy: starts.length / duration,
+        sounds: known?.sounds,
         sound: buffer ? loudness(channels) : null,
         hits: hits.map(at => ({ at, off: starts.length ? starts.map(t => t - at).reduce((a, b) => Math.abs(b) < Math.abs(a) ? b : a) : null })),
       }, footage),

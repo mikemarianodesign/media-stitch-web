@@ -24,14 +24,14 @@ function sized(r: Renderer, w: number, h: number): Surface {
 export async function screenshot(r: Renderer, media: Media, board: Board, times: number[], width: number, o: { sheet?: boolean; colors?: [number, number][] } = {}) {
   await media.loadImages(board)
   const scale = Math.min(width / board.width, 1), w = Math.round(board.width * scale), h = Math.round(board.height * scale)
-  const images: string[] = [], colors: string[][] = [], across = Math.min(times.length, w > h ? 4 : 6), label = 18
-  const tiles = o.sheet ? flat(w * across, Math.ceil(times.length / across) * (h + label)) : null, whole = o.colors?.length ? flat(w, h) : null
+  const images: string[] = [], colors: string[][] = [], across = Math.min(times.length, w > h ? 4 : 6), label = 18, gap = 5
+  const tiles = o.sheet ? flat((w + gap) * across - gap, Math.ceil(times.length / across) * (h + label)) : null, whole = o.colors?.length ? flat(w, h) : null
   if (tiles) { tiles.fillStyle = '#111'; tiles.fillRect(0, 0, tiles.canvas.width, tiles.canvas.height); tiles.fillStyle = '#ccc'; tiles.font = '12px sans-serif' }
   for (const [i, t] of times.entries()) {
     const frames = await media.framesAt(board, t)
     r.drawBoard(sized(r, w, h), board, t, media.assets(frames), scale)
     if (tiles) {
-      const x = i % across * w, y = Math.floor(i / across) * (h + label)
+      const x = i % across * (w + gap), y = Math.floor(i / across) * (h + label)
       tiles.drawImage(canvas, x, y)
       tiles.fillText(`${Number(t.toFixed(2))}s`, x + 4, y + h + 13)
     } else images.push(jpeg(canvas))

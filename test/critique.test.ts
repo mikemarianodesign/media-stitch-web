@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { RATE, Watcher, loudness, master, onsets } from '../src/core/critique.ts'
+import { RATE, Watcher, findings, loudness, made, master, onsets } from '../src/core/critique.ts'
 import { TOPICS, guide, type Topic } from '../src/server/guide.ts'
+import { newBoard, newLayer } from '../src/core/model.ts'
 
 /** Left half one grey and right half another, shifted a little to move. */
 const frame = (a: number, b: number, shift = 0) => {
@@ -68,4 +69,19 @@ test('a jump cut into something moving is a cut', () => {
   // Still, then a smaller change that carries on as movement.
   const cut = watch(90, i => i < 45 ? frame(60, 90) : frame(96, 126, Math.round((i - 45) * 1.5)))
   assert.ok(cut.cuts.includes(45 / RATE), cut.cuts.join())
+})
+test('a video made here is judged by its own edits and sounds', () => {
+  const b = newBoard('9:16', 'B'), big = newLayer('rectangle', b), small = newLayer('rectangle', b), pop = newLayer('audio', b), song = newLayer('audio', b)
+  Object.assign(big, { size: [1080, 1920], start: 1.5 }); Object.assign(small, { size: [50, 50], start: 1 })
+  Object.assign(pop, { name: 'pop', start: 1.5, mediaDuration: 0.2 }); Object.assign(song, { name: 'song', mediaDuration: 60 })
+  b.layers = [big, small, pop, song]
+  const m = made(b)
+  assert.deepEqual(m.cuts, [1.5])
+  const w = new Watcher()
+  for (let i = 0; i < 90; i++) w.add(i < 45 ? frame(40, 90) : i < 60 ? frame(200, 120) : frame(20, 250))
+  const picture = w.result(m.cuts)
+  assert.deepEqual([picture.cuts, picture.inside], [[1.5], [2]])
+  const said = findings({ width: 1, height: 1, duration: 3, picture, sound: null, sounds: m.sounds, hits: [{ at: 1.5, off: 0 }, { at: 2.5, off: 0 }] })
+  assert.match(said, /hit at 1.50: "pop" starts on it/)
+  assert.match(said, /hit at 2.50: no effect/)
 })

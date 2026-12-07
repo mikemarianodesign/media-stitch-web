@@ -147,3 +147,17 @@ test('files come in with the rest of a batch', () => {
   const l = r.doc.boards[0]!.layers[0]!
   assert.deepEqual([l.name, l.media, l.opacity, l.mediaSize], ['cat', pic.file, 0.5, [400, 200]])
 })
+test('a moment of a clip lands on a moment of the board', () => {
+  const clip = { file: '12345678-v.mp4', kind: 'video' as const, width: 1000, height: 2000, duration: 20 }, put = (props: any) => applyEdits(newDoc('t', '9:16'), [{ op: 'import', props }], [clip])
+  const l = put({ start: 2, speed: 2, sync: [10, 3] }).doc.boards[0]!.layers[0]!
+  assert.ok(Math.abs(l.trimStart - 8.008) < 1e-9)
+  assert.match(put({ start: 0, sync: [1, 3] }).outcomes[0]!.message, /start it at 2 s or later/)
+  assert.equal(put({ sync: [99, 3] }).outcomes[0]!.ok, false)
+  assert.deepEqual(put({ cropPixels: [100, 500, 500, 1000] }).doc.boards[0]!.layers[0]!.crop, [0.1, 0.25, 0.5, 0.5])
+  assert.equal(put({ cropPixels: [900, 0, 500, 100] }).outcomes[0]!.ok, false)
+})
+test('a first key that changes what came before it says so', () => {
+  const r = applyEdits(newDoc('t', '9:16'), [{ op: 'add', type: 'rectangle', props: { name: 'r' } }, { op: 'animate', layer: 'r', at: 2, duration: 1, from: { opacity: 0.3 }, to: { opacity: 1 } }, { op: 'add', type: 'rectangle', props: { name: 's', start: 1 } }, { op: 'animate', layer: 's', at: 1, duration: 1, from: { opacity: 0 }, to: { opacity: 1 } }])
+  assert.match(r.outcomes[1]!.message, /opacity too/)
+  assert.doesNotMatch(r.outcomes[3]!.message, /Note/)
+})

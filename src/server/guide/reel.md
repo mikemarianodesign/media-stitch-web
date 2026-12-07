@@ -38,6 +38,6 @@ Read guide "motion" before building and "critique" after exporting. Compose each
 
 Best first: the product's own music and effects; a track the person gives you; the music and effects made here (op import with sound). Never use a song they have no rights to. Many people add sound where they post, so if they say so, silent is right.
 
-With sound made here: pick the music's bpm and drop BEFORE the shot list, so that the first big cut lands on the drop and the rest on beats after it. Then put a whoosh on each whip, a hit on the payoff, a chime on the logo, and little else: five or six in 15 seconds. Music at volume 0.5, effects at 0.8. With other music, ask for its tempo or measure it with a tool of your own.
+With sound made here: pick the music's bpm and drop BEFORE the shot list, so that the first big cut lands on the drop and the rest on beats after it. Then put a whoosh on each whip, a hit on the payoff, a chime on the logo, and little else: five or six that stand out in 15 seconds. Soft ticks on small changes (swish, click, at volume 0.3) are on top of that. Music at volume 0.5, effects at 0.8. With other music, ask for its tempo or measure it with a tool of your own.
 
 volume is 0 to 1. Export brings the whole to -14 LUFS, so only the balance is yours. Import WAV when there is a choice, and fade the music at the end unless it was made here, which ends by itself.

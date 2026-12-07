@@ -84,8 +84,9 @@ function perform(doc: Doc, e: any, file?: Imported | string): { message: string;
       const { a: inn } = easing(e.easing), { b: out } = easing(e.out ?? e.easing)
       const v = keyValues(l, e.props ?? {}, t)
       if (!Object.keys(v).length) refuse('no animatable props')
+      const held = heldNote(l, v, t)
       setKey(l, t, v, { in: e.easing && inn, out: (e.out ?? e.easing) && out })
-      return { message: `${l.id} at ${secs(t)}s`, id: l.id }
+      return { message: `${l.id} at ${secs(t)}s${held}`, id: l.id }
     }
     case 'animate': {
       const { l } = layer(doc, e)
@@ -95,10 +96,10 @@ function perform(doc: Doc, e: any, file?: Imported | string): { message: string;
       // A side not given holds what the layer shows there.
       for (const p of Object.keys(to) as Prop[]) if (!(p in from)) (from as any)[p] = valueAt(l, p, at)
       for (const p of Object.keys(from) as Prop[]) if (!(p in to)) (to as any)[p] = valueAt(l, p, end)
-      const { a, b } = easing(e.easing ?? 'ease')
+      const { a, b } = easing(e.easing ?? 'ease'), held = heldNote(l, from, at)
       setKey(l, at, from, { out: b })
       setKey(l, end, to, { in: a })
-      return { message: `${l.id} ${Object.keys({ ...e.from, ...e.to }).join(', ')} ${secs(at)}s to ${secs(end)}s${[at, end].some(t => Math.abs(quantize(t) - t) > 0.005) ? ', on the nearest frames' : ''}`, id: l.id }
+      return { message: `${l.id} ${Object.keys({ ...e.from, ...e.to }).join(', ')} ${secs(at)}s to ${secs(end)}s${[at, end].some(t => Math.abs(quantize(t) - t) > 0.005) ? ', on the nearest frames' : ''}${held}`, id: l.id }
     }
     case 'clearKeyframes': {
       const { l } = layer(doc, e)
@@ -487,10 +488,19 @@ function easing(v: any): { a: Easing; b: Easing } {
   return { a: e, b: e === 'hold' || e === 'linear' ? e : 'ease' }
 }
 
+/** Before its first key a property holds that key's value, which is not always what was meant. */
+function heldNote(l: Layer, values: Partial<Animatable>, t: number): string {
+  if (quantize(t) <= l.start + 1e-6) return ''
+  const has = new Set(animated(l))
+  const odd = (Object.keys(values) as Prop[]).filter(p => !has.has(p) && JSON.stringify(round(values[p])) !== JSON.stringify(round(l[p])))
+  return odd.length ? `. Note: from ${secs(l.start)}s until then it now has this ${odd.join(', ')} too, not what it was set to` : ''
+}
+
 // MARK: properties
 
 /** Animatable properties, in the same words `set` takes. x, y and frame become center and size. */
 function keyValues(l: Layer, props: any, t: number): Partial<Animatable> {
+  if (props.cropPixels !== undefined) props = inFractions(l, props)
   const now = resolve(l, t)
   const out: any = {}
   let center = now.center, size = now.size, moved = false, sized = false
@@ -526,7 +536,17 @@ function keyValues(l: Layer, props: any, t: number): Partial<Animatable> {
 
 export const KEYABLE = new Set(['frame', 'center', 'x', 'y', 'size', 'opacity', 'volume', 'reveal', 'scale', 'blur', 'cornerRadius', 'fontSize', 'rotation', 'fill', 'textColor', 'crop', 'tintAmount', ...ADJUST])
 
+/** A crop in the picture's own pixels, as it is kept. */
+function inFractions(l: Layer, { cropPixels: v, ...props }: any) {
+  if (v === null) return { ...props, crop: null }
+  const [w, h] = l.mediaSize ?? [0, 0], p = nums(v, 4, 'cropPixels')
+  if (!w || !h) refuse('cropPixels is for pictures and videos')
+  if (p[0]! < 0 || p[1]! < 0 || p[2]! <= 0 || p[3]! <= 0 || p[0]! + p[2]! > w + 1 || p[1]! + p[3]! > h + 1) refuse(`cropPixels: [x, y, width, height] inside its ${w}x${h}`)
+  return { ...props, crop: [p[0]! / w, p[1]! / h, p[2]! / w, p[3]! / h] }
+}
+
 export function setProps(l: Layer, props: any, t: number) {
+  if (props.cropPixels !== undefined) props = inFractions(l, props)
   if (props.filter !== undefined) {
     const { filter, ...rest } = props
     props = { ...FILTERS[oneOf(filter, Object.keys(FILTERS), 'filter')], ...rest }
@@ -574,11 +594,22 @@ export function setProps(l: Layer, props: any, t: number) {
       case 'end': l.end = v === null ? null : quantize(time(v, k)); break
       case 'trimStart': l.trimStart = time(v, k); break
       case 'freezeAt': l.freezeAt = v === null ? null : time(v, k); break
+      case 'sync': break
       case 'speed': l.speed = clamp(num(v, k), 0.1, 10); break
       case 'stroke': l.stroke = v === null ? null : { color: color(v.color), width: num(v.width, 'stroke width') }; break
       case 'shadow': l.shadow = v === null ? null : { color: color(v.color ?? '#00000080'), x: num(v.x ?? 0, 'x'), y: num(v.y ?? 8, 'y'), blur: num(v.blur ?? 24, 'blur') }; break
       default: refuse(`unknown property ${k}`)
     }
+  }
+  if (props.sync !== undefined) {
+    if (l.type !== 'video' && l.type !== 'audio') refuse('sync is for videos and sounds')
+    const [from, at] = nums(props.sync, 2, 'sync') as [number, number]
+    if (from < 0 || from > l.mediaDuration) refuse(`sync: it has only ${Math.round(l.mediaDuration * 100) / 100} s`)
+    const board = quantize(at)
+    // A little over, so that rounding can never show the frame before.
+    const trim = from - (board - l.start) * l.speed + 0.008
+    if (trim < 0) refuse(`sync: to reach ${from} s by ${secs(board)} s, start it at ${secs(Math.ceil((board - from / l.speed) * FPS) / FPS)} s or later`)
+    l.trimStart = trim
   }
   if (l.end !== null && l.end <= l.start) refuse('end must come after start')
 }
