@@ -8,6 +8,14 @@ import type { Assets, Renderer } from '../render/skia.ts'
 type Frame = HTMLCanvasElement | OffscreenCanvas
 const url = (file: string, project: string) => `/media/${encodeURIComponent(project)}/${encodeURIComponent(file)}`
 
+/** Not decode(): that waits for the page to be drawn, so in a hidden tab it never ends. */
+const element = (src: string) => new Promise<HTMLImageElement>((ok, fail) => {
+  const el = new window.Image()
+  el.onload = () => ok(el)
+  el.onerror = () => fail(new Error(`${src} could not be opened`))
+  el.src = src
+})
+
 export class Media {
   project = ''
   private renderer: Renderer
@@ -29,9 +37,7 @@ export class Media {
     let p = this.images.get(file)
     if (!p) {
       p = (async () => {
-        const el = new window.Image()
-        el.src = url(file, this.project)
-        await el.decode()
+        const el = await element(url(file, this.project))
         let source: CanvasImageSource = el
         if (file.toLowerCase().endsWith('.svg')) {
           // A vector is drawn large first, or it is drawn at its tiny declared size and goes soft.
@@ -54,10 +60,7 @@ export class Media {
 
   /** As the browser has it, to read colours off. */
   async picture(l: Layer): Promise<HTMLImageElement> {
-    const el = new window.Image()
-    el.src = url(l.media!, this.project)
-    await el.decode()
-    return el
+    return element(url(l.media!, this.project))
   }
 
   private track(file: string): Promise<InputVideoTrack> {
