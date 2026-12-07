@@ -1,3 +1,4 @@
+import { EFFECTS, MUSIC, makeSound, type Sound } from '../core/sounds.ts'
 import CanvasKitInit, { type CanvasKit, type Image, type Surface } from 'canvaskit-wasm'
 import wasm from 'canvaskit-wasm/bin/canvaskit.wasm?url'
 import { quantize } from '../core/keyframes.ts'
@@ -345,11 +346,11 @@ function ink(b: Board): string {
   const n = (i: number) => parseInt(c.length <= 4 ? c[i]! + c[i]! : c.slice(i * 2, i * 2 + 2), 16)
   return n(0) * 0.299 + n(1) * 0.587 + n(2) * 0.114 < 140 ? '#FFFFFF' : '#000000'
 }
-async function bring(list: File[], at?: [number, number]) {
+async function bring(list: File[], at?: [number, number], start = 0) {
   const b = board(); if (!b) return toast('Make a file first')
   for (const f of list) {
     toast(`Adding ${f.name}…`, true)
-    const q = new URLSearchParams({ name: f.name, board: b.id, start: '0', ...(at ? { x: String(Math.round(at[0])), y: String(Math.round(at[1])) } : {}) })
+    const q = new URLSearchParams({ name: f.name, board: b.id, start: String(start), ...(at ? { x: String(Math.round(at[0])), y: String(Math.round(at[1])) } : {}) })
     try {
       const r = await fetch(`/api/import?${q}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: f })
       const j = await r.json()
@@ -359,6 +360,16 @@ async function bring(list: File[], at?: [number, number]) {
   }
 }
 for (const el of document.querySelectorAll<HTMLElement>('[data-add]')) el.onclick = () => add(el.dataset.add!)
+$('sound').onclick = () => {
+  const b = board(); if (!b) return toast('Make a file first')
+  const start = app.time, make = (s: Sound) => { const { name, wav } = makeSound(s, b.duration); bring([new File([wav], name)], undefined, s.sound === 'music' ? 0 : start) }
+  const title = (s: string) => s[0]!.toUpperCase() + s.slice(1)
+  menu($('sound'), [
+    ...Object.keys(MUSIC).map(style => ['music_note', `${title(style)} music`, () => make({ sound: 'music', style })] as [string, string, () => void]),
+    null,
+    ...Object.keys(EFFECTS).map(sound => ['volume_up', title(sound), () => make({ sound })] as [string, string, () => void]),
+  ])
+}
 $('media').onclick = () => $('pick').click()
 $('pick').onchange = () => { const p = $<HTMLInputElement>('pick'); if (p.files?.length) bring([...p.files]).finally(() => { p.value = '' }) }
 addEventListener('dragover', e => { e.preventDefault(); if (!topmost()) $('stage').classList.add('drop') })
@@ -545,7 +556,7 @@ startSettings(() => loadFonts())
 async function job(m: any) {
   try {
     if (m.kind === 'critique') {
-      await post(`/api/result/${m.id}`, await critique(m.url, m.hits, m.look, f => toast(`Watching the video: ${Math.round(f * 100)}%`, true)))
+      await post(`/api/result/${m.id}`, await critique(m.url, m.hits, m.look, m.footage, f => toast(`Watching the video: ${Math.round(f * 100)}%`, true)))
       return toast('Watched the video')
     }
     if (m.kind === 'cutout') {
@@ -556,7 +567,7 @@ async function job(m: any) {
     const b = (m.doc as Doc).boards.find(b => b.id === m.board)!
     await haveAll([b])
     if (m.kind === 'screenshot') {
-      await post(`/api/result/${m.id}`, await screenshot(renderer, media, b, m.times, m.width))
+      await post(`/api/result/${m.id}`, await screenshot(renderer, media, b, m.times, m.width, m))
     } else if (m.kind === 'picture') {
       await fetch(`/api/result/${m.id}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: await picture(renderer, media, b, m.time, m.format, m.scale) })
     } else {

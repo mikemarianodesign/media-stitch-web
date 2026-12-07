@@ -20,16 +20,38 @@ function sized(r: Renderer, w: number, h: number): Surface {
   return surface
 }
 
-export async function screenshot(r: Renderer, media: Media, board: Board, times: number[], width: number) {
+/** One picture each, or all on one sheet; and what colour some points are. */
+export async function screenshot(r: Renderer, media: Media, board: Board, times: number[], width: number, o: { sheet?: boolean; colors?: [number, number][] } = {}) {
   await media.loadImages(board)
-  const scale = Math.min(width / board.width, 1)
-  const images: string[] = []
-  for (const t of times) {
+  const scale = Math.min(width / board.width, 1), w = Math.round(board.width * scale), h = Math.round(board.height * scale)
+  const images: string[] = [], colors: string[][] = [], across = Math.min(times.length, w > h ? 4 : 6), label = 18
+  const tiles = o.sheet ? flat(w * across, Math.ceil(times.length / across) * (h + label)) : null, whole = o.colors?.length ? flat(w, h) : null
+  if (tiles) { tiles.fillStyle = '#111'; tiles.fillRect(0, 0, tiles.canvas.width, tiles.canvas.height); tiles.fillStyle = '#ccc'; tiles.font = '12px sans-serif' }
+  for (const [i, t] of times.entries()) {
     const frames = await media.framesAt(board, t)
-    r.drawBoard(sized(r, Math.round(board.width * scale), Math.round(board.height * scale)), board, t, media.assets(frames), scale)
-    images.push(canvas.toDataURL('image/jpeg', 0.85).split(',')[1]!)
+    r.drawBoard(sized(r, w, h), board, t, media.assets(frames), scale)
+    if (tiles) {
+      const x = i % across * w, y = Math.floor(i / across) * (h + label)
+      tiles.drawImage(canvas, x, y)
+      tiles.fillText(`${Number(t.toFixed(2))}s`, x + 4, y + h + 13)
+    } else images.push(jpeg(canvas))
+    if (whole) {
+      whole.drawImage(canvas, 0, 0)
+      colors.push(o.colors!.map(([x, y]) => {
+        // The average of a few pixels: footage is never quite one colour.
+        const n = 5, px = whole.getImageData(Math.max(0, Math.min(w - n, Math.round(x * scale) - 2)), Math.max(0, Math.min(h - n, Math.round(y * scale) - 2)), n, n).data
+        return '#' + [0, 1, 2].map(c => { let s = 0; for (let k = c; k < px.length; k += 4) s += px[k]!; return Math.round(s / n / n).toString(16).padStart(2, '0') }).join('')
+      }))
+    }
   }
-  return { images, warnings: warnings(r, board, times) }
+  if (tiles) images.push(jpeg(tiles.canvas))
+  return { images, colors, warnings: warnings(r, board, times) }
+}
+const jpeg = (c: HTMLCanvasElement) => c.toDataURL('image/jpeg', 0.85).split(',')[1]!
+function flat(w: number, h: number): CanvasRenderingContext2D {
+  const c = document.createElement('canvas')
+  c.width = w; c.height = h
+  return c.getContext('2d', { willReadFrequently: true })!
 }
 
 /** One moment, as a file. */

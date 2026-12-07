@@ -50,7 +50,9 @@ export class Watcher {
     for (let i = 1; i < n; i++) {
       const near = diff.slice(Math.max(0, i - 8), i + 8).sort((a, b) => a - b)
       const usual = near[near.length >> 1]!
-      if (diff[i]! > Math.max(0.06, 4 * usual) && diff[i]! >= Math.max(...diff.slice(Math.max(0, i - 2), i + 3))) cuts.push(i)
+      // Or than what led up to it: a jump cut into something already moving.
+      const before = Math.max(0.003, ...diff.slice(Math.max(1, i - 4), i))
+      if ((diff[i]! > Math.max(0.06, 4 * usual) || (i > 4 && diff[i]! > Math.max(0.035, 8 * before))) && diff[i]! >= Math.max(...diff.slice(Math.max(0, i - 2), i + 3))) cuts.push(i)
     }
     // A whip, slide or zoom between scenes: much of the frame changing for a fifth of a second or so. Footage that always does that is not one.
     const usual = [...diff].sort((a, b) => a - b)[n >> 1] ?? 0
@@ -125,8 +127,8 @@ function filter(x: Float32Array, b: [number, number, number], a: [number, number
   return y
 }
 
-/** Bring 48 kHz channels, in place, to -14 LUFS with no peak over -1.5 dB (encoding adds a little). Near silence is left alone, and nothing is raised past recognition. */
-export function master(channels: Float32Array[], target = -14, ceiling = -1.5) {
+/** Bring 48 kHz channels, in place, to -14 LUFS with no peak over -2.5 dB (encoding adds up to about 1). Near silence is left alone, and nothing is raised past recognition. */
+export function master(channels: Float32Array[], target = -14, ceiling = -2.5) {
   const was = loudness(channels)
   if (was.lufs < -50) return
   const raw = channels.map(c => c.slice())
@@ -188,16 +190,19 @@ export interface Measured {
   picture: ReturnType<Watcher['result']>
   sound: ReturnType<typeof loudness> | null
   hits: { at: number; off: number | null }[]
+  /** Sounds starting, a second. */
+  busy?: number
 }
 
-export function findings(m: Measured): string {
+/** `footage`: something to be made into a video, so not judged as one. */
+export function findings(m: Measured, footage = false): string {
   const p = m.picture, s = (v: number) => v.toFixed(2), spans = (r: Run[]) => r.map(([a, b]) => `${s(a)}-${s(b)}`).join(', ') || 'none'
   const quiet = p.stillest[1] - p.stillest[0]
   const out = [
     `${m.width}x${m.height}, ${s(m.duration)} s`,
     `cuts (${p.cuts.length}): ${p.cuts.map(s).join(', ') || 'none'}`,
     `fast moves between scenes (${p.moves.length}): ${spans(p.moves)}`,
-    `cuts that open on a blank or flash frame: ${p.badCuts.map(s).join(', ') || 'none'}${p.badCuts.length > 2 ? '  FAIL (more than 2)' : ''}`,
+    `cuts whose first frame is nearly one flat colour (blank, a flash, or the words are not in yet): ${p.badCuts.map(s).join(', ') || 'none'}${p.badCuts.length > 2 ? '  FAIL (more than 2)' : ''}`,
     `blank, one flat colour for 0.2 s or more: ${spans(p.blank)}`,
     `sparse, under 3% of the frame drawn (a gap between scenes, or meant?): ${spans(p.sparse)}`,
     `longest with nothing moving: ${s(p.stillest[0])}-${s(p.stillest[1])} (${s(quiet)} s)${quiet > 4 ? '  FAIL (over 4 s)' : ''}`,
@@ -208,6 +213,8 @@ export function findings(m: Measured): string {
   else if (!Number.isFinite(m.sound.lufs)) out.push('sound: there is a track, and it is SILENT')
   else out.push(`sound: ${m.sound.lufs.toFixed(1)} LUFS, range ${m.sound.range.toFixed(1)} LU, peak ${m.sound.peak.toFixed(1)} dB`
     + (Math.abs(m.sound.lufs + 14) > 1 ? '  (aim for -14 LUFS)' : '') + (m.sound.peak > -1 ? '  (peak above -1)' : ''))
+  if (m.hits.length && (m.busy ?? 0) > 3) out.push(`the sound has something starting ${m.busy!.toFixed(0)} times a second, so a near hit below proves little`)
   for (const h of m.hits) out.push(`hit at ${s(h.at)}: ${h.off === null ? 'no sound starts anywhere' : Math.abs(h.off) > 0.15 ? 'no sound could be made out starting within 150 ms (music can hide one)' : `nearest sound ${h.off >= 0 ? '+' : ''}${Math.round(h.off * 1000)} ms`}`)
+  if (footage) return out.filter(l => !/^(end hold|cuts whose|sparse|strong colours)/.test(l)).map(l => '- ' + l.replace(/  (FAIL )?\(.*$/, '')).join('\n')
   return out.map(l => '- ' + l).join('\n')
 }

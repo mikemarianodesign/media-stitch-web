@@ -63,15 +63,15 @@ export class Page {
     return true
   }
 
-  screenshot(doc: Doc, board: Board, times: number[], width: number): Promise<{ images: string[]; warnings: string[] }> {
-    return this.ask({ kind: 'screenshot', doc, board: board.id, times, width }, 50)
+  screenshot(doc: Doc, board: Board, times: number[], width: number, o: { sheet?: boolean; colors?: [number, number][] } = {}): Promise<{ images: string[]; warnings: string[]; colors: string[][] }> {
+    return this.ask({ kind: 'screenshot', doc, board: board.id, times, width, ...o }, 50)
   }
 
-  critique(path: string, hits: number[], look: { from?: number; to?: number; times?: number[] } | null): Promise<{ findings: string; images: { name: string; data: string }[] }> {
+  critique(path: string, hits: number[], look: { from?: number; to?: number; times?: number[] } | null, footage = false): Promise<{ findings: string; images: { name: string; data: string }[] }> {
     // The page can be sent only a file it has been asked to watch.
     const key = newID()
     this.watching.set(key, path)
-    return this.ask({ kind: 'critique', url: `/api/watch/${key}`, hits, look }, 180).finally(() => this.watching.delete(key))
+    return this.ask({ kind: 'critique', url: `/api/watch/${key}`, hits, look, footage }, 180).finally(() => this.watching.delete(key))
   }
 
   export(doc: Doc, project: string, board: Board, o: Output = {}): string {

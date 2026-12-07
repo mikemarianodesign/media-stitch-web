@@ -6,7 +6,7 @@ import { RATE, Watcher, findings, loudness, onsets } from '../core/critique.ts'
 /** A closer look at part of it: frames across from-to, and the frames around each of times. */
 export interface Look { from?: number; to?: number; times?: number[] }
 
-export async function critique(address: string, hits: number[], look: Look | null, progress: (f: number) => void) {
+export async function critique(address: string, hits: number[], look: Look | null, footage: boolean, progress: (f: number) => void) {
   const input = new Input({ formats: ALL_FORMATS, source: new UrlSource(new URL(address, location.href)) })
   try {
     const track = await input.getPrimaryVideoTrack()
@@ -44,7 +44,7 @@ export async function critique(address: string, hits: number[], look: Look | nul
         await sheet(`${a.toFixed(2)} to ${b.toFixed(2)}`, spread(a, b, 40), wide, across)
       }
       const at = look.times ?? []
-      for (let i = 0; i < at.length; i += 3) await sheet(`around ${at.slice(i, i + 3).join(', ')}`, at.slice(i, i + 3).flatMap(t => Array.from({ length: 16 }, (_, k) => within(t + (k - 5) / RATE))), tall ? 160 : 280, 8)
+      for (let i = 0; i < at.length; i += 3) await sheet(`around ${at.slice(i, i + 3).join(', ')}`, at.slice(i, i + 3).flatMap(t => Array.from({ length: 16 }, (_, k) => within(Math.min(Math.max(t - 5 / RATE, 0), Math.max(0, last - 15 / RATE)) + k / RATE))), tall ? 160 : 280, 8)
       return { images, findings: `- ${width}x${height}, ${duration.toFixed(2)} s; a closer look at part of it, so nothing was measured` }
     }
 
@@ -80,10 +80,10 @@ export async function critique(address: string, hits: number[], look: Look | nul
     return {
       images,
       findings: findings({
-        width, height, duration, picture,
+        width, height, duration, picture, busy: starts.length / duration,
         sound: buffer ? loudness(channels) : null,
         hits: hits.map(at => ({ at, off: starts.length ? starts.map(t => t - at).reduce((a, b) => Math.abs(b) < Math.abs(a) ? b : a) : null })),
-      }),
+      }, footage),
     }
   } finally { input.dispose() }
 }

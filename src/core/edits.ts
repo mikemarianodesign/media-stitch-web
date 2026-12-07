@@ -10,6 +10,9 @@ export interface Outcome { ok: boolean; message: string; id?: string; ids?: stri
 class Refusal extends Error {}
 const refuse = (why: string): never => { throw new Refusal(why) }
 
+/** A time as it is kept, on a frame, and as it is said. */
+const secs = (t: number) => Math.round(quantize(t) * 1000) / 1000
+
 const MAX_EDITS = 500
 const EASINGS: readonly Easing[] = ['linear', 'ease', 'snap', 'overshoot', 'bounce', 'elastic', 'hold']
 
@@ -82,7 +85,7 @@ function perform(doc: Doc, e: any, file?: Imported | string): { message: string;
       const v = keyValues(l, e.props ?? {}, t)
       if (!Object.keys(v).length) refuse('no animatable props')
       setKey(l, t, v, { in: e.easing && inn, out: (e.out ?? e.easing) && out })
-      return { message: `${l.id} at ${quantize(t)}s`, id: l.id }
+      return { message: `${l.id} at ${secs(t)}s`, id: l.id }
     }
     case 'animate': {
       const { l } = layer(doc, e)
@@ -95,7 +98,7 @@ function perform(doc: Doc, e: any, file?: Imported | string): { message: string;
       const { a, b } = easing(e.easing ?? 'ease')
       setKey(l, at, from, { out: b })
       setKey(l, end, to, { in: a })
-      return { message: `${l.id} ${Object.keys(to).join(', ')} ${quantize(at)}s to ${quantize(end)}s`, id: l.id }
+      return { message: `${l.id} ${Object.keys({ ...e.from, ...e.to }).join(', ')} ${secs(at)}s to ${secs(end)}s${[at, end].some(t => Math.abs(quantize(t) - t) > 0.005) ? ', on the nearest frames' : ''}`, id: l.id }
     }
     case 'clearKeyframes': {
       const { l } = layer(doc, e)
@@ -238,7 +241,7 @@ function perform(doc: Doc, e: any, file?: Imported | string): { message: string;
         if (x.end !== null) x.end = quantize(x.end + by)
         for (const k of x.keys) k.time = quantize(k.time + by)
       }
-      return { message: `${l.id} by ${by}s${by === quantize(wanted) ? '' : ', as far as it goes'}`, id: l.id }
+      return { message: `${l.id} by ${secs(by)}s${by === quantize(wanted) ? '' : ', as far as it goes'}`, id: l.id }
     }
     case 'moveKey': {
       const { l } = layer(doc, e)

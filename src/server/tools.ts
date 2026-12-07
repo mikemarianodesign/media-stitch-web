@@ -1,9 +1,11 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
-import { stat } from 'node:fs/promises'
+import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { extname, isAbsolute, join } from 'node:path'
 import { z } from 'zod'
 import { CATEGORIES, GOOGLE, findFonts } from '../core/google.ts'
 import { applyEdits, board, describe, type Imported } from '../core/edits.ts'
+import { EFFECTS, MUSIC, makeSound } from '../core/sounds.ts'
 import type { Doc } from '../core/model.ts'
 import { FORMATS, type Page } from './page.ts'
 import type { Settings } from './settings.ts'
@@ -12,6 +14,15 @@ import { TOPICS, guide, type Topic } from './guide.ts'
 import { instructions } from './instructions.ts'
 
 const text = (v: unknown) => ({ type: 'text' as const, text: typeof v === 'string' ? v : JSON.stringify(v) })
+
+/** A sound made here, brought in like any file. */
+async function bringSound(store: Store, e: any, length: number): Promise<Imported> {
+  const { name, wav } = makeSound(e, length), dir = await mkdtemp(join(tmpdir(), 'media-stitch-'))
+  try {
+    await writeFile(join(dir, name), wav)
+    return await store.importFile(join(dir, name))
+  } finally { await rm(dir, { recursive: true, force: true }) }
+}
 
 /** Copy a file in and put it on a board: an agent's import and a file dropped on the page alike. */
 export async function place(store: Store, page: Page, path: string, a: any) {
@@ -86,6 +97,7 @@ export function tools(store: Store, page: Page, settings: Settings): McpServer {
 Each edit is one of:
 {op:"add", type:"text"|"rectangle"|"ellipse"|"frame", board?, in?: frame, under?, to?:"back", props}
 {op:"import", path (absolute) or media (already in this file), board?, in?, under?, to?:"back", props} brings in a picture, video or sound and places it. Bring in everything in one call and give each a name in props.
+{op:"import", sound, props:{start, volume}} makes a sound and places it: ${Object.entries(EFFECTS).map(([k, v]) => `${k} (${v})`).join('; ')}; or music, with style? ${Object.entries(MUSIC).map(([k, v]) => `${k} (${v.about}; ${v.bpm} bpm)`).join(', ')}, bpm?, length? (default the board's), drop? (when the beat comes in, in seconds; default after one bar). A beat is 60 / bpm seconds, counted from the drop.
 {op:"set", layer, props}
 {op:"animate", layer, at, duration, from, to, easing}
 {op:"keyframe", layer, time, props, easing?, out?}
@@ -103,6 +115,10 @@ fill and background are a hex colour or {colors:[...], stops?, angle (0 right, 9
     { edits: z.array(z.record(z.string(), z.any())) }, async a => {
       const before = doc(), project = store.project, files: (Imported | string)[] = [], seen = new Map<string, Imported | string>()
       for (const [i, e] of a.edits.entries()) if (e.op === 'import') {
+        if (e.sound !== undefined) {
+          try { files[i] = await bringSound(store, e, lengthAt(a.edits.slice(0, i), before, e.board)) } catch (x) { files[i] = (x as Error).message }
+          continue
+        }
         let path = ''
         try { path = held(before, e) } catch (x) { files[i] = (x as Error).message; continue }
         files[i] = seen.get(path) ?? await store.importFile(path).catch((x: Error) => x.message)
@@ -123,14 +139,20 @@ fill and background are a hex colour or {colors:[...], stops?, angle (0 right, 9
     })
 
   tool('get_screenshot', 'See the board at one or more moments, exactly as it exports.',
-    { times: z.array(z.number()).max(12).optional().describe('Seconds. Default [0].'), board: boardRef, width: z.number().min(100).max(1920).optional().describe('Pixels across. Default 480.') }, async a => {
+    { times: z.array(z.number()).min(1).max(40).optional().describe('Seconds. Default [0].'), board: boardRef, width: z.number().min(100).max(1920).optional().describe('Pixels across. Default 480, or 240 each on a sheet.'),
+      sheet: z.boolean().optional().describe('All the times on one picture: cheaper, and best for a look at the whole thing.'), colors: z.array(z.tuple([z.number(), z.number()])).max(20).optional().describe('Points [x, y] on the board to read the colour of, such as to match a background to footage.') }, async a => {
       const times: number[] = a.times ?? [0]
-      const r = await page.screenshot(doc(), board(doc(), a.board), times, a.width ?? 480)
+      if (times.length > 12 && !a.sheet) throw new Error('Up to 12 at once, or 40 with sheet')
+      const r = await page.screenshot(doc(), board(doc(), a.board), times, a.width ?? (a.sheet ? 240 : 480), { sheet: !!a.sheet, colors: a.colors })
       return [
-        ...r.images.flatMap((data, i) => [text(`${times[i]}s`), { type: 'image' as const, data, mimeType: 'image/jpeg' }]),
+        ...r.images.flatMap((data, i) => [text(a.sheet ? `Left to right: ${times.map(t => `${t}s`).join(', ')}` : `${times[i]}s`), { type: 'image' as const, data, mimeType: 'image/jpeg' }]),
+        ...(a.colors?.length ? [text('Colours:\n' + r.colors.map((c, i) => `${times[i]}s: ${c.map((h, k) => `[${a.colors[k]}] ${h}`).join('  ')}`).join('\n'))] : []),
         ...(r.warnings.length ? [text('Warnings:\n' + r.warnings.join('\n'))] : []),
       ]
     })
+
+  /** How long the board will be once the edits before this one are made: music is made to fit. */
+  const lengthAt = (edits: any[], d: Doc, ref: any): number => board(applyEdits(d, edits.filter(e => ['board', 'addBoard', 'duplicateBoard', 'deleteBoard'].includes(e?.op))).doc, ref).duration
 
   /** Stored by content, so bringing the same file in again costs nothing. */
   const held = (d: Doc, a: any): string => {
@@ -152,11 +174,11 @@ fill and background are a hex colour or {colors:[...], stops?, angle (0 right, 9
 
   tool('critique', 'Watch a finished video and get contact, phone-size, cut and fast-move sheets, with what can be measured: empty frames, still stretches, the end hold, loudness. Any video on this computer, so also a way to look through footage. Then score it as guide topic critique says. With from and to, or times, it only shows you those moments closely: frame by frame through a transition.',
     { path: z.string().optional().describe('Absolute path. Default: the open file\'s newest export.'), hits: z.array(z.number()).max(40).optional().describe('Seconds that should have a sound.'),
-      from: z.number().min(0).optional().describe('Look closely from here, in seconds: up to 40 frames.'), to: z.number().min(0).optional(), times: z.array(z.number().min(0)).max(9).optional().describe('Look at the 16 frames around each of these.') }, async a => {
+      from: z.number().min(0).optional().describe('Look closely from here, in seconds: up to 40 frames.'), to: z.number().min(0).optional(), footage: z.boolean().optional().describe('It is raw footage: do not judge it as a finished video.'), times: z.array(z.number().min(0)).max(9).optional().describe('Look at the 16 frames around each of these.') }, async a => {
       const path = a.path ?? await store.lastExport()
       if (!path) throw new Error('Nothing has been exported; use export, or give a path')
       if (!isAbsolute(path) || !['.mp4', '.mov', '.m4v', '.webm'].includes(extname(path).toLowerCase()) || !await stat(path).catch(() => null)) throw new Error(`No video at ${path}`)
-      const r = await page.critique(path, a.hits ?? [], a.from !== undefined || a.to !== undefined || a.times?.length ? { from: a.from, to: a.to, times: a.times } : null)
+      const r = await page.critique(path, a.hits ?? [], a.from !== undefined || a.to !== undefined || a.times?.length ? { from: a.from, to: a.to, times: a.times } : null, !!a.footage)
       return [
         text(`${path}\n${r.findings}`),
         ...r.images.flatMap(i => [text(i.name.toUpperCase()), { type: 'image' as const, data: i.data, mimeType: 'image/jpeg' }]),

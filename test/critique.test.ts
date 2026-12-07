@@ -46,7 +46,7 @@ test('a mix is brought to -14 LUFS with its peaks held', () => {
     master(x)
     const r = loudness(x)
     assert.ok(Math.abs(r.lufs + 14) < 0.5, String(r.lufs))
-    assert.ok(r.peak <= -1.49, String(r.peak))
+    assert.ok(r.peak <= -2.49, String(r.peak))
   }
   const quiet = mix(0.0005), was = quiet[0]!.slice()
   master(quiet)
@@ -63,4 +63,9 @@ test('a thump under music is heard', () => {
   const noise = () => (seed = seed * 16807 % 2147483647) / 2147483647 - 0.5
   const x = Float32Array.from({ length: 96000 }, (_, i) => noise() * 0.1 + (i < 48000 ? 0 : 0.5 * Math.sin((i - 48000) * 2 * Math.PI * 70 / 48000) * Math.exp(-(i - 48000) / 9000)))
   assert.ok(onsets(x).some(t => Math.abs(t - 1) < 0.03), onsets(x).join())
+})
+test('a jump cut into something moving is a cut', () => {
+  // Still, then a smaller change that carries on as movement.
+  const cut = watch(90, i => i < 45 ? frame(60, 90) : frame(96, 126, Math.round((i - 45) * 1.5)))
+  assert.ok(cut.cuts.includes(45 / RATE), cut.cuts.join())
 })
