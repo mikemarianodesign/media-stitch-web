@@ -154,19 +154,24 @@ export class Renderer {
 
   // MARK: text
 
-  private paragraph(l: Layer): Paragraph {
+  /** `outline`: a paint to draw the letters with instead of their colour. */
+  private paragraph(l: Layer, outline?: Paint): Paragraph {
     const ck = this.ck, W = ck.FontWeight
     const weights = [W.Thin, W.ExtraLight, W.Light, W.Normal, W.Medium, W.SemiBold, W.Bold, W.ExtraBold, W.Black]
-    const style = new ck.ParagraphStyle({
-      textAlign: { left: ck.TextAlign.Left, center: ck.TextAlign.Center, right: ck.TextAlign.Right }[l.align],
-      textStyle: {
-        color: this.color(l.textColor), fontFamilies: [l.font, 'Inter'], fontSize: l.fontSize,
-        fontStyle: { weight: weights[Math.round(l.weight / 100) - 1]! },
-        heightMultiplier: l.lineHeight, halfLeading: true,
-        letterSpacing: l.letterSpacing / 100 * l.fontSize,
-      },
-    })
+    const textStyle = {
+      color: this.color(l.textColor), fontFamilies: [l.font, 'Inter'], fontSize: l.fontSize,
+      fontStyle: { weight: weights[Math.round(l.weight / 100) - 1]! },
+      heightMultiplier: l.lineHeight, halfLeading: true,
+      letterSpacing: l.letterSpacing / 100 * l.fontSize,
+    }
+    const style = new ck.ParagraphStyle({ textAlign: { left: ck.TextAlign.Left, center: ck.TextAlign.Center, right: ck.TextAlign.Right }[l.align], textStyle })
     const b = ck.ParagraphBuilder.MakeFromFontProvider(style, this.fonts)
+    if (outline) {
+      const clear = new ck.Paint()
+      clear.setColor(ck.TRANSPARENT)
+      b.pushPaintStyle(new ck.TextStyle(textStyle), outline, clear)
+      clear.delete()
+    }
     b.addText(l.text)
     const p = b.build()
     p.layout(l.size[0])
@@ -200,15 +205,22 @@ export class Renderer {
   private drawText(s: Scope, canvas: Canvas, l: Layer) {
     const ck = this.ck
     const p = s.keep(this.paragraph(l))
+    // Twice as wide and behind the letters, so the border is all outside them and they stay as thick as they were.
+    const border = l.stroke?.width ?? 0, outline = border > 0 ? this.paint(s, l.stroke!.color, 1, 1, 0, 0) : null
+    if (outline) { outline.setStyle(ck.PaintStyle.Stroke); outline.setStrokeWidth(border * 2); outline.setStrokeJoin(ck.StrokeJoin.Round) }
     const x = -l.size[0] / 2, y = -p.getHeight() / 2
-    if (!l.revealStyle || l.reveal >= 1) { canvas.drawParagraph(p, x, y); return }
+    if (!l.revealStyle || l.reveal >= 1) {
+      if (outline) canvas.drawParagraph(s.keep(this.paragraph(l, outline)), x, y)
+      canvas.drawParagraph(p, x, y)
+      return
+    }
     if (l.reveal <= 0) return
 
     // Each unit is its own LINE seen through the unit's box. The whole paragraph would show the tails of
     // the line above wherever lines sit close.
     const alone = p.getLineMetrics().map(m => {
-      const q = s.keep(this.paragraph({ ...l, text: l.text.slice(m.startIndex, m.endExcludingWhitespaces) }))
-      return { p: q, y: m.baseline - (q.getLineMetrics()[0]?.baseline ?? m.baseline) }
+      const line = { ...l, text: l.text.slice(m.startIndex, m.endExcludingWhitespaces) }, q = s.keep(this.paragraph(line))
+      return { p: q, under: outline && s.keep(this.paragraph(line, outline)), y: m.baseline - (q.getLineMetrics()[0]?.baseline ?? m.baseline) }
     })
     const units = this.units(p, l)
     const n = units.length
@@ -218,7 +230,7 @@ export class Renderer {
       const raw = Math.min(Math.max((l.reveal - i * stagger) / window, 0), 1)
       if (raw <= 0) return
       const e = 1 - (1 - raw) ** 3
-      const pad = l.fontSize * 0.3
+      const pad = l.fontSize * 0.3 + border
       canvas.save()
       const cx = x + (u[0] + u[2]) / 2, cy = y + (u[1] + u[3]) / 2
       if (l.revealStyle === 'rise') canvas.translate(0, (1 - e) * l.fontSize * 0.6)
@@ -231,6 +243,7 @@ export class Renderer {
       }
       canvas.clipRect(ck.LTRBRect(x + u[0], y + u[1] - pad, x + u[2], y + u[3] + pad), ck.ClipOp.Intersect, true)
       const line = alone[u[4]]!
+      if (line.under) canvas.drawParagraph(line.under, x, y + line.y)
       canvas.drawParagraph(line.p, x, y + line.y)
       if (l.revealStyle !== 'typewriter') canvas.restore()
       canvas.restore()
@@ -243,7 +256,8 @@ export class Renderer {
     // Lines as laid out: each box meets the next, where a font's own height would overlap it.
     let y = 0
     const lines = p.getLineMetrics().map(m => ({ top: y, bottom: (y += m.height) }))
-    if (l.revealUnit === 'line') return lines.map((n, i) => [0, n.top, l.size[0], n.bottom, i])
+    const border = l.stroke?.width ?? 0
+    if (l.revealUnit === 'line') return lines.map((n, i) => [-border, n.top, l.size[0] + border, n.bottom, i])
     const rects = (a: number, b: number) => p.getRectsForRange(a, b, ck.RectHeightStyle.Tight, ck.RectWidthStyle.Tight).map(({ rect: [x0, y0, x1, y1] }) => {
       const mid = (y0! + y1!) / 2, found = lines.findIndex(n => mid < n.bottom), i = found < 0 ? lines.length - 1 : found
       return [x0!, lines[i]!.top, x1!, lines[i]!.bottom, i] as const
@@ -251,8 +265,9 @@ export class Renderer {
     const pattern = l.revealUnit === 'word' ? /\S+/g : /\S/gu
     return [...l.text.matchAll(pattern)].flatMap(m => {
       // Words get a little room at the sides for overhang; letters would show their neighbours.
-      const pad = l.revealUnit === 'word' ? l.fontSize * 0.06 : 0
-      return rects(m.index, m.index + m[0].length).map(([a, b, c, d, i]): [number, number, number, number, number] => [a - pad, b, c + pad, d, i])
+      const word = l.revealUnit === 'word', pad = word ? l.fontSize * 0.06 : 0, open = (c: string | undefined) => pad + (word || !c?.trim() ? border : 0)
+      const before = open(l.text[m.index - 1]), after = open(l.text[m.index + m[0].length])
+      return rects(m.index, m.index + m[0].length).map(([a, b, c, d, i]): [number, number, number, number, number] => [a - before, b, c + after, d, i])
     })
   }
 
