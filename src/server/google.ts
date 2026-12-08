@@ -1,8 +1,9 @@
 // Fetching a Google font, once, into <workspace>/fonts/Google Fonts/<family>/<weight>.ttf.
 
-import { mkdir, mkdtemp, readdir, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { google } from '../core/google.ts'
+import { move } from './move.ts'
 
 export const FOLDER = 'Google Fonts'
 const coming = new Map<string, Promise<void>>()
@@ -26,7 +27,7 @@ export function fetchFont(root: string, family: string): Promise<void> {
         if (!files.length) throw new Error('nothing to download')
         await Promise.all(files.map(async ({ weight, url }) => writeFile(join(part, `${weight}.ttf`), new Uint8Array(await (await get(url)).arrayBuffer()))))
         await rm(dir, { recursive: true, force: true })
-        await rename(part, dir)
+        await move(part, dir)
       } catch (e) {
         await rm(part, { recursive: true, force: true })
         throw new Error(`Could not get ${family} from Google Fonts. Check your internet connection. (${(e as Error).message})`)

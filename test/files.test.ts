@@ -138,3 +138,8 @@ test('a named export never replaces another', async () => {
   const paths = [await s.writeExport('A', 'v1', Buffer.from('x'), 'mp4', true), await s.writeExport('A', 'v1', Buffer.from('y'), 'mp4', true), await s.writeExport('A', 'v1', Buffer.from('z'))]
   assert.deepEqual(paths.map(p => basename(p)), ['v1.mp4', 'v1 (2).mp4', 'v1.mp4'])
 })
+test('an export has a name every computer can hold', async () => {
+  const { s } = await make()
+  await s.create('A')
+  assert.equal(basename(await s.writeExport('A', 'Why? 9:16/v1', Buffer.from('x'))), 'Why- 9-16-v1.mp4')
+})

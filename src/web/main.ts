@@ -7,7 +7,7 @@ import { PRESETS, isVisible, shownMedia, layerEnd, moves, tops, pictureTime, sou
 import { Renderer, type Assets } from '../render/skia.ts'
 import { copyBoard, pasteAnimation, startClipboard } from './clipboard.ts'
 import { crop, finishTyping, overlay, point, startEditing, type, slide } from './edit.ts'
-import { icon, setIcon } from './icons.ts'
+import { icon, keys, setIcon } from './icons.ts'
 import { actions, inspector } from './inspector.ts'
 import { haveAll, loadFonts } from './fonts.ts'
 import { layers, startLayers, toggleLayers } from './layers.ts'
@@ -485,7 +485,7 @@ setLoop(loop)
 const showTimeline = (on: boolean) => {
   document.body.classList.toggle('notimeline', !on)
   setIcon($('lower'), on ? 'keyboard_arrow_down' : 'keyboard_arrow_up')
-  $('lower').title = $('lower').ariaLabel = `${on ? 'Collapse' : 'Expand'} timeline (⇧⌘\\)`
+  $('lower').title = $('lower').ariaLabel = keys(`${on ? 'Collapse' : 'Expand'} timeline (⇧⌘\\)`)
   localStorage.setItem('timeline', on ? 'on' : 'off')
   if (!on) $('timeline').scrollTop = 0
 }

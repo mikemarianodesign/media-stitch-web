@@ -10,11 +10,14 @@ export function icon(name: string): HTMLElement {
   i.innerHTML = art.get(name) ?? ''
   return i
 }
+export const mac = /Mac|iP/.test(navigator.platform)
+/** Keys as they are written on this computer: "⇧⌘Z" is "Ctrl+Shift+Z" on a PC. */
+export const keys = (s: string) => mac ? s : s.replace(/[⇧⌥⌘]+(?=\S)/g, m => (m.includes('⌘') ? 'Ctrl+' : '') + (m.includes('⌥') ? 'Alt+' : '') + (m.includes('⇧') ? 'Shift+' : ''))
 /** A button that is only an icon, named by its tip. */
 export function iconButton(name: string, tip: string, run?: () => void): HTMLButtonElement {
   const b = document.createElement('button')
   b.className = 'plain'
-  b.title = b.ariaLabel = tip
+  b.title = b.ariaLabel = keys(tip)
   b.append(icon(name))
   if (run) b.onclick = run
   return b
@@ -23,6 +26,8 @@ export function setIcon(el: Element, name: string) { el.querySelector('.icon')?.
 
 /** Fills in the icons written in index.html. */
 for (const el of document.querySelectorAll<HTMLElement>('[data-icon]')) el.prepend(icon(el.dataset.icon!))
+for (const el of document.querySelectorAll<HTMLElement>('[title]')) el.title = keys(el.title)
+for (const el of document.querySelectorAll('option')) el.textContent = keys(el.textContent!)
 for (const el of document.querySelectorAll<HTMLElement>('button[title]')) if (!el.textContent!.trim()) el.ariaLabel = el.title
 
 // MARK: tips. The browser's own take a second to come up, too long for a bar of icons.

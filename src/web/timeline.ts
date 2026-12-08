@@ -74,7 +74,7 @@ export function startTimeline(hooks: { seek(t: number): void; pause(): void }) {
     if (!l) { if (!id) select([]); return }
     if (t.dataset.toggle) return
     pause()
-    if (e.shiftKey || e.metaKey) { select([l.id], true); return }
+    if (e.shiftKey || e.metaKey || e.ctrlKey) { select([l.id], true); return }
     select([l.id])
     const kind = t.dataset.grab ?? (t.closest('.name') ? 'name' : '')
     if (!kind) return

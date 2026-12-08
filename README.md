@@ -309,7 +309,7 @@ Emoji, removing a background from a video without a green screen, and other brow
 
 ```bash
 npm run check   # types
-npm test        # tests
+npm test        # tests, which GitHub also runs on Windows and a Mac
 npm run fonts   # update the list of Google Fonts
 ```
 

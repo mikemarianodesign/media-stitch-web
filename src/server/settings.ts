@@ -1,9 +1,10 @@
 // What the person has chosen, for every file. Kept outside the files folder, since one of the choices is where that is.
 
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, normalize } from 'node:path'
 import { PRESETS } from '../core/model.ts'
+import { move } from './move.ts'
 
 export interface Choices { folder: string; agents: boolean; preset: string; duration: number; welcomed: boolean }
 
@@ -23,7 +24,7 @@ export class Settings {
     this.now = { ...this.now, ...clean(raw) }
     await mkdir(dirname(this.path), { recursive: true })
     await writeFile(this.path + '.tmp', JSON.stringify(this.now, null, 2) + '\n')
-    await rename(this.path + '.tmp', this.path)
+    await move(this.path + '.tmp', this.path)
   }
 }
 
@@ -42,5 +43,5 @@ function clean(raw: any): Partial<Choices> {
 export function typedFolder(s: string): string {
   const path = s.trim().replace(/^~(?=$|[/\\])/, homedir())
   if (!isAbsolute(path)) throw new Error('Give the whole path, such as ~/Documents/Videos')
-  return normalize(path).replace(/(?<=.)[/\\]+$/, '')
+  return normalize(path).replace(/(?<=[^:])[/\\]+$/, '')
 }

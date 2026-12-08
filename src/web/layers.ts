@@ -2,7 +2,7 @@
 
 import { isVisible, subtree, tops, type Board, type Layer } from '../core/model.ts'
 import { overlay } from './edit.ts'
-import { icon, iconButton } from './icons.ts'
+import { icon, keys, iconButton } from './icons.ts'
 import { app, board, commit, select } from './state.ts'
 import { TYPE_ICON, rename } from './timeline.ts'
 import { dropOn, fold, listed, type Row } from './tree.ts'
@@ -138,7 +138,7 @@ export function startLayers(pause: () => void) {
   const show = (on: boolean) => {
     document.body.classList.toggle('nolayers', !on)
     button.querySelector('.icon')!.replaceWith(icon(on ? 'left_panel_close' : 'left_panel_open'))
-    button.title = button.ariaLabel = `${on ? 'Hide' : 'Show'} layers (⌘\\)`
+    button.title = button.ariaLabel = keys(`${on ? 'Hide' : 'Show'} layers (⌘\\)`)
     localStorage.setItem('layers', on ? 'on' : 'off')
   }
   toggleLayers = () => show(document.body.classList.contains('nolayers'))

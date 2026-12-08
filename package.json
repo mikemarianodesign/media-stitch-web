@@ -14,7 +14,7 @@
     "build": "vite build",
     "check": "tsc --noEmit",
     "fonts": "node scripts/google-fonts.ts",
-    "test": "node --test 'test/*.test.ts'"
+    "test": "node --test \"test/*.test.ts\""
   },
   "dependencies": {
     "@expo-google-fonts/inter": "^0.4.2",

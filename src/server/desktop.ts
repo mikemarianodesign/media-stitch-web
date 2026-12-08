@@ -14,7 +14,7 @@ export function openAddress(address: string) {
 /** Show a file or folder where it lives. */
 export function reveal(path: string) {
   if (process.platform === 'darwin') start('open', ['-R', path])
-  else if (process.platform === 'win32') start('explorer', [`/select,${path}`])
+  else if (process.platform === 'win32') spawn('explorer', [`/select,"${path}"`], { stdio: 'ignore', detached: true, windowsVerbatimArguments: true }).on('error', () => {}).unref()
   else start('xdg-open', [dirname(path)])
 }
 
@@ -23,7 +23,7 @@ export function pickFolder(): Promise<string | null> {
   const [cmd, args] = process.platform === 'darwin'
     ? ['osascript', ['-e', 'activate', '-e', 'POSIX path of (choose folder with prompt "Where should Media Stitch Web keep your files?")']]
     : process.platform === 'win32'
-      ? ['powershell', ['-NoProfile', '-STA', '-Command', 'Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.FolderBrowserDialog; if ($d.ShowDialog() -eq "OK") { $d.SelectedPath }']]
+      ? ['powershell', ['-NoProfile', '-STA', '-Command', '[Console]::OutputEncoding = [Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.FolderBrowserDialog; if ($d.ShowDialog() -eq "OK") { $d.SelectedPath }']]
       : ['zenity', ['--file-selection', '--directory']]
   return new Promise((ok, fail) => execFile(cmd as string, args as string[], (e, out) => {
     if ((e as NodeJS.ErrnoException | null)?.code === 'ENOENT') fail(new Error('There is no folder picker here; type the path instead'))

@@ -4,11 +4,12 @@
 import { execFile, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createWriteStream } from 'node:fs'
-import { mkdir, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { once } from 'node:events'
 import { promisify } from 'node:util'
 import { finished } from 'node:stream/promises'
+import { move } from './move.ts'
 
 /** One exact file, and nothing else is run. */
 const FROM = 'https://huggingface.co/onnx-community/BiRefNet_lite-ONNX/resolve/de15b22ba131738a16dff04aab8bdf8dc32e3ac1/onnx/model_fp16.onnx'
@@ -38,7 +39,7 @@ function model(dir: string, progress: (f: number) => void): Promise<string> {
       await closed
       if (hash.digest('hex') !== HASH) throw new Error('it arrived damaged')
       // Whole, or not at all.
-      await rename(part, path)
+      await move(part, path)
       return path
     } catch (e) {
       out.destroy()

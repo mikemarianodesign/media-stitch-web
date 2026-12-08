@@ -1,6 +1,6 @@
 // Files on disk: <workspace>/<project>/project.json, media/ and exports/.
 
-import { constants, copyFile, cp, mkdir, readFile, readdir, rename, rm, stat, utimes, writeFile } from 'node:fs/promises'
+import { constants, copyFile, cp, mkdir, readFile, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { basename, extname, join } from 'node:path'
 import { imageSizeFromFile } from 'image-size/fromFile'
@@ -8,6 +8,7 @@ import { ALL_FORMATS, FilePathSource, Input } from 'mediabunny'
 import moveToTrash from 'trash'
 import { isMediaName } from '../core/edits.ts'
 import { decode, newDoc, type Doc } from '../core/model.ts'
+import { move } from './move.ts'
 
 const KINDS: Record<string, 'image' | 'video' | 'audio'> = {
   '.png': 'image', '.jpg': 'image', '.jpeg': 'image', '.webp': 'image', '.gif': 'image', '.svg': 'image',
@@ -69,7 +70,7 @@ export class Store {
     await rm(coming, { recursive: true, force: true })
     await cp(from, coming, { recursive: true })
     if (oldest) for (const f of ['project.json', 'thumbnail.jpg']) { const t = Date.parse(oldest.modified) / 1000 - 1; await utimes(join(coming, f), t, t) }
-    await rename(coming, dest)
+    await move(coming, dest)
   }
 
   // MARK: opening
@@ -149,7 +150,7 @@ export class Store {
       if (file.gone) return
       const path = join(this.dir(file.name), 'project.json')
       // Never half written: a crash leaves the old file or the new one.
-      await writeFile(path + '.tmp', text); await rename(path + '.tmp', path)
+      await writeFile(path + '.tmp', text); await move(path + '.tmp', path)
     })
   }
 
@@ -174,7 +175,7 @@ export class Store {
   async rename(name: string, to: string) {
     to = await this.free(to, name)
     await this.turn(async () => {
-      await rename(this.dir(name), this.dir(to))
+      await move(this.dir(name), this.dir(to))
       if (this.file?.name === name) { this.file.name = to; this.doc = { ...this.doc!, name: to }; this.rev++ }
     })
     return to
@@ -254,7 +255,7 @@ export class Store {
     await mkdir(join(this.dir(this.project!), 'media'), { recursive: true })
     // Put there whole, and only once: the page may be reading the one that is there.
     const size = async (p: string) => (await stat(p).catch(() => null))?.size
-    if (path !== dest && await size(dest) !== await size(path)) { await copyFile(path, dest + '.tmp'); await rename(dest + '.tmp', dest) }
+    if (path !== dest && await size(dest) !== await size(path)) { await copyFile(path, dest + '.tmp'); await move(dest + '.tmp', dest) }
     return { kind, file, ...info }
   }
 
@@ -264,7 +265,7 @@ export class Store {
   async keepCutout(project: string, media: string, data: Buffer) {
     const dest = join(this.dir(project), 'media', this.cutoutOf(media))
     await writeFile(dest + '.tmp', data)
-    await rename(dest + '.tmp', dest)
+    await move(dest + '.tmp', dest)
   }
 
   /** Bring what pasted layers show over from the file they were copied in. */
@@ -289,7 +290,8 @@ export class Store {
   async writeExport(project: string, name: string, data: Uint8Array, format = 'mp4', keep = false) {
     const dir = join(this.dir(project), 'exports')
     await mkdir(dir, { recursive: true })
-    const stem = join(dir, name.replace(/[/\\\0]/g, '-'))
+    // What Windows will not have in a name: there a colon, as in "9:16", loses the file.
+    const stem = join(dir, name.replace(/[<>:"|?*/\\\x00-\x1f]/g, '-'))
     for (let n = 1; ; n++) {
       const path = `${stem}${n > 1 ? ` (${n})` : ''}.${format}`
       try { await writeFile(path, data, { flag: keep ? 'wx' : 'w' }) } catch (e) { if (keep && (e as NodeJS.ErrnoException).code === 'EEXIST') continue; throw e }
