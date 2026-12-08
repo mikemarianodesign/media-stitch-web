@@ -21,7 +21,7 @@ import { exportVideo, picture, screenshot } from './output.ts'
 import { boardAt, carryOver, centerBoard, fitBoard, place, row, startView, view, spaceDown, startSpace, zoomKey } from './view.ts'
 import { startPanes } from './panes.ts'
 import { alike, app, arrived, board, change, changed, chosen, chosenTops, playhead, playheads, commit, doc, measureWith, now, onChange, post, remeasure, seen, select, selected, within } from './state.ts'
-import { startTimeline, timeline } from './timeline.ts'
+import { follow, startTimeline, timeline } from './timeline.ts'
 import { addFonts, isFont, showSettings, startSettings } from './settings.ts'
 import { filesChanged, showFiles, startFiles } from './files.ts'
 import { $, attempt, menu, toast, topmost } from './ui.ts'
@@ -68,6 +68,7 @@ function draw() {
   if (b) {
     $('clock').textContent = `${app.time.toFixed(2)} / ${b.duration.toFixed(2)} s`
     $('timeline').style.setProperty('--head', app.time / b.duration * 100 + '%')
+    follow()
   }
 }
 /** The other boards. While one plays they are a picture, so playing costs the same however many there are. */
@@ -286,13 +287,13 @@ onChange(() => {
 function ticks() {
   const b = board(), el = $('ticks'), width = $('ruler').clientWidth
   if (!b || !width) return
-  const step = [0.5, 1, 2, 5, 10, 15, 30, 60].find(s => s / b.duration * width > 44) ?? 120, key = `${step} ${b.duration} ${b.beat && `${b.beat.bpm} ${b.beat.first} ${width}`}`
+  const step = [0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60].find(s => s / b.duration * width > 44) ?? 120, key = `${step} ${b.duration} ${b.beat && `${b.beat.bpm} ${b.beat.first} ${width}`}`
   if (el.dataset.key === key) return
   el.dataset.key = key
   el.replaceChildren(...Array.from({ length: Math.ceil(b.duration / step - 1e-6) }, (_, i) => {
     const t = document.createElement('span')
     t.style.left = i * step / b.duration * 100 + '%'
-    t.textContent = `${i * step}s`
+    t.textContent = `${+(i * step).toFixed(1)}s`
     return t
   }))
   // And the beats, unless they would run together.

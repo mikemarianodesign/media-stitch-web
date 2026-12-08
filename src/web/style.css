@@ -30,7 +30,7 @@ nav { display: flex; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: 
 nav button[aria-pressed=true] { background: var(--field); color: var(--text) }
 
 body.nolayers { grid-template-columns: 0 minmax(0, 1fr) var(--right) } body.nolayers #layers { visibility: hidden }
-body.notimeline { grid-template-rows: 48px minmax(0, 1fr) 45px } body.notimeline #timeline { overflow: hidden } body.notimeline :is(#ruler, #rows) { visibility: hidden }
+body.notimeline { grid-template-rows: 48px minmax(0, 1fr) 45px } body.notimeline #timeline { overflow: hidden } body.notimeline :is(#rulerbar, #rows, #timein, #timeout, #timefit) { visibility: hidden }
 #layers { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden }
 #layers h2 { font-size: 12px; font-weight: 600; margin: 0; padding: 12px 14px 8px } .find { margin: 0 10px 8px; flex: none } .find > .icon { width: 28px; color: var(--dim) } .find svg { width: 16px; height: 16px }
 #layerlist { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; position: relative; padding-bottom: 20px; user-select: none } #layerlist p { margin: 8px 14px; color: var(--dim) }
@@ -57,16 +57,24 @@ body.nofile #stage > * { visibility: hidden } body.nofile :is(#undo, #redo, #exp
 #editor { position: absolute; display: flex; align-items: center; outline: 2px solid var(--accent); transform-origin: center } #editor[hidden] { display: none }
 #words { width: 100%; outline: none; white-space: pre-wrap; overflow-wrap: break-word; caret-color: var(--accent); user-select: text }
 
-#timeline { background: var(--panel); border-top: 1px solid var(--line); overflow: auto; position: relative }
-#transport { position: sticky; top: 0; z-index: 3; height: 44px } #transport svg { width: 24px; height: 24px } #loop svg { width: 18px; height: 18px } #record { margin-left: 6px; padding: 0 10px 0 7px; height: 28px } #record svg { width: 18px; height: 18px }
+#timeline { background: var(--panel); border-top: 1px solid var(--line); overflow: auto; overscroll-behavior: contain; position: relative; --zoom: 1; --lane: calc((100% - var(--name) - 14px) * var(--zoom)) }
+/* Always drawn: a Mac hides its own, and a mouse needs one to drag. */
+#timeline::-webkit-scrollbar { width: 10px; height: 12px } #timeline::-webkit-scrollbar-thumb { background: #fff5; border: 3px solid var(--panel); border-radius: 6px } #timeline::-webkit-scrollbar-thumb:hover { background: #fff8 } #timeline::-webkit-scrollbar-corner { background: none }
+/* Zoomed in, the lanes run on past the panel, and the names stay put. */
+#rulerbar, #rows { width: calc(var(--name) + 14px + var(--lane)) }
+#transport { position: sticky; top: 0; left: 0; z-index: 4; height: 44px } #transport svg { width: 24px; height: 24px } #loop svg { width: 18px; height: 18px } #record { margin-left: 6px; padding: 0 10px 0 7px; height: 28px } #record svg { width: 18px; height: 18px }
 #record[aria-pressed=true] { background: #d5483f; color: #fff }
 #clock { font-variant-numeric: tabular-nums; color: var(--dim); margin-left: 10px }
-#ruler { height: 22px; margin: 0 14px 4px var(--name); position: sticky; top: 44px; z-index: 2; background: var(--panel); box-shadow: -14px 0 0 var(--panel), 14px 0 0 var(--panel), 0 4px 0 var(--panel); cursor: ew-resize; touch-action: none; border-bottom: 1px solid var(--line); user-select: none }
+#timein svg, #timeout svg, #timefit svg { width: 18px; height: 18px }
+#rulerbar { display: flex; gap: 10px; height: 26px; padding: 0 14px 4px 0; position: sticky; top: 44px; z-index: 3; background: var(--panel) }
+#corner { flex: none; width: calc(var(--name) - 10px); height: 26px; position: sticky; left: 0; z-index: 1; background: var(--panel) }
+#ruler { flex: 1; min-width: 0; height: 22px; position: relative; cursor: ew-resize; touch-action: none; border-bottom: 1px solid var(--line); user-select: none }
 #ticks span { position: absolute; bottom: 0; height: 100%; padding-left: 4px; border-left: 1px solid var(--line); color: var(--dim); font-size: 10px; line-height: 16px; pointer-events: none }
 #ticks i { position: absolute; bottom: 0; width: 1px; height: 5px; background: var(--accent); opacity: .6; pointer-events: none } #ticks i.bar4 { height: 9px; opacity: 1 }
 #head { position: absolute; bottom: 0; left: var(--head); width: 11px; height: 11px; margin-left: -5px; background: var(--accent); clip-path: polygon(0 0, 100% 0, 100% 55%, 50% 100%, 0 55%); pointer-events: none }
-.row { scroll-margin: 72px 0 6px; display: grid; grid-template-columns: minmax(0, 1fr) auto auto calc(100% - var(--name) + 10px); align-items: center; height: 28px; margin-right: 14px }
-.row:hover { background: #ffffff0a } .row.on { background: #36b5a52b } .row.off .name, .row.off .track { opacity: .4 }
+.row { scroll-margin: 72px 0 6px; display: grid; grid-template-columns: calc(var(--name) - 10px) minmax(0, 1fr); align-items: center; height: 28px; margin-right: 14px; --tint: #0000 }
+.side { position: sticky; left: 0; z-index: 2; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; height: 28px; background: linear-gradient(var(--tint), var(--tint)) var(--panel) }
+.row { background: var(--tint) } .row:hover { --tint: #ffffff0a } .row.on { --tint: #36b5a52b } .row.off .name, .row.off .track { opacity: .4 }
 .name { display: flex; align-items: center; gap: 6px; padding: 0 6px 0 14px; color: var(--dim); cursor: default; user-select: none; touch-action: none; height: 28px; min-width: 0 }
 .name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .name svg { width: 16px; height: 16px }
 .row.on .name { color: var(--text) }
