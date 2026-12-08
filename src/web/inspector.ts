@@ -175,7 +175,7 @@ function fillFields(read: () => Fill, write: (f: Fill) => any[]): HTMLElement[] 
   const type = box('contrast', 'Fill type', choice(['solid', 'linear', 'radial'], () => { const f = read(); return typeof f === 'string' ? 'solid' : f.kind ?? 'linear' }, v => {
     const f = read()
     if (v === 'solid') commit(write(typeof f === 'string' ? f : f.colors[0]!))
-    else if (typeof f === 'string') commit(write({ colors: [f, v === 'radial' ? '#' + f.replace('#', '').slice(0, 6).padEnd(6, '0') + '00' : '#000000'], angle: 90, kind: v as any }))
+    else if (typeof f === 'string') commit(write({ colors: [f, '#' + f.replace('#', '').slice(0, 6).padEnd(6, '0') + '00'], angle: 90, kind: v as any }))
     else commit(write({ ...f, kind: v as any }))
   }))
   if (typeof f === 'string') return [type, colour(() => { const f = read(); return typeof f === 'string' ? f : f.colors[0]! }, write)]

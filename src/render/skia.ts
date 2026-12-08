@@ -83,13 +83,23 @@ export class Renderer {
     canvas.translate(-px, -py)
 
     if (l.backgroundBlur > 0.05 && (l.type === 'rectangle' || l.type === 'ellipse' || (l.type === 'frame' && !l.mask))) {
-      const box = ck.XYWHRect(-w / 2, -h / 2, w, h), r = Math.min(l.cornerRadius, w / 2, h / 2), p = s.keep(new ck.Paint())
+      const box = ck.XYWHRect(-w / 2, -h / 2, w, h), r = Math.min(l.cornerRadius, w / 2, h / 2)
       canvas.save()
       canvas.clipRRect(l.type === 'ellipse' ? ck.RRectXY(box, w / 2, h / 2) : ck.RRectXY(box, r, r), ck.ClipOp.Intersect, true)
-      // Faded with the layer.
-      p.setAlphaf(l.opacity)
-      canvas.saveLayer(p, null, s.keep(ck.ImageFilter.MakeBlur(l.backgroundBlur, l.backgroundBlur, ck.TileMode.Mirror, null)), undefined, ck.TileMode.Mirror)
-      canvas.restore()
+      // A faded layer blurs less. A gradient that fades out takes the blur with it, measured against its strongest color: in steps, each a
+      // blur of what the last one left, so it really gets sharper and is not just a sharp picture over a soft one.
+      const alphas = typeof l.fill === 'string' ? [1] : l.fill.colors.map(c => rgba(c)[3] / 255), most = Math.max(...alphas)
+      const steps = most > 0 && Math.min(...alphas) < most - 0.01 ? 4 : 1, size = l.backgroundBlur * l.opacity / Math.sqrt(steps)
+      for (let i = 0; i < steps; i++) {
+        canvas.saveLayer(undefined, null, s.keep(ck.ImageFilter.MakeBlur(size, size, ck.TileMode.Mirror, null)), undefined, ck.TileMode.Mirror)
+        if (steps > 1) {
+          const fade = this.paint(s, l.fill, w, h, -w / 2, -h / 2)
+          fade.setColorFilter(s.keep(ck.ColorFilter.MakeMatrix([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, steps / most, -i])))
+          fade.setBlendMode(ck.BlendMode.DstIn)
+          canvas.drawRect(box, fade)
+        }
+        canvas.restore()
+      }
       canvas.restore()
     }
 

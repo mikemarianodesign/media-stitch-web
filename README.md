@@ -202,6 +202,7 @@ That last one works on any short video you have, even if it was made somewhere e
 | **Cut to the beat** | Select the song and press Find the beat; dragging in the timeline then snaps to it. Hold Command or Control to drag freely |
 | **Group things** | Select them and press ⌘G |
 | **Cut a picture to a shape** | Add a frame (**#**), round its corners, and drag the picture into it |
+| **Blur part of a picture, fading out** | Put a rectangle over it, set **Background blur**, and change its fill from Solid to Linear. Turn the angle to choose which side fades |
 | **Take out a green screen** | Select the picture or video, then press **+** beside **Green screen** |
 | **Remove a photo's background** | Select the picture, then check **Remove background**. The first time downloads about 400 MB; after that it takes about 10 seconds, uses about 5 GB of memory while it works, and your photo never leaves your computer |
 | **Add a filter, or recolor a logo** | Select the picture, then use **Adjust** or **Tint** |
