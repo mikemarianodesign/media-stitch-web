@@ -13,7 +13,7 @@
   <a href="#questions">Questions</a>
 </p>
 
-[![An animated tour of Media Stitch Web: describe a post, pick an idea and an agent builds it, then background removal, recoloring, green screen, blur, filters, fonts, music, sizes, carousels and the editor](docs/showcase.webp)](docs/showcase.mp4)
+[![An animated tour of Media Stitch Web: describe a post, pick an idea and an agent builds it, then background removal, recoloring, green screen, blur, filters, fonts, 3D, music, sizes, carousels and the editor](docs/showcase.webp)](docs/showcase.mp4)
 
 <p align="center"><i>An AI agent made this video with Media Stitch Web. <a href="docs/showcase.mp4">Watch it with sound</a>, or <a href="#take-them-apart">take it apart</a>: it comes with the app.</i></p>
 
@@ -63,14 +63,21 @@
 - Frames that group, clip, or mask with a soft fade
 - Auto layout, for buttons and cards that fit what's in them
 - Gradients, strokes, shadows, blur, rounded corners and blend modes
-- 3D tilt, for cards that flip and screens that swing into view
 - Background blur, for frosted glass or a soft fade behind words
 - Align, snap, lock, hide and reorder layers
 - Copy and paste between boards, files and other apps
 
+**3D**
+
+- Tilt and turn text, pictures, playing video or a whole frame in perspective
+- Swing a phone in, flip a card, or fly over a wall of posts
+- Animate it with keyframes, or ask your agent: its guide covers when to use 3D and how
+
+<img src="docs/3d.webp" width="560" alt="A phone turns in 3D and becomes a card, which flips over, and then a wall of posts drifts past in perspective">
+
 **Animation**
 
-- A timeline with keyframes for position, size, rotation, color, opacity, blur, crop, volume and more
+- A timeline with keyframes for position, size, rotation, 3D, color, opacity, blur, crop, volume and more
 - Easing, including snap, overshoot, bounce and elastic
 - Copy one layer's animation to others
 - Finds the beat of a song, and snaps the timeline to it
@@ -195,6 +202,8 @@ Say where your files are, and your agent will use them.
 
 > Cut everything to the beat of ~/Music/track.wav.
 
+> Make the phone swing in, in 3D.
+
 > Now make a 16:9 version for YouTube.
 
 **Make it better**
@@ -231,6 +240,7 @@ That last one works on any short video you have, even if it was made somewhere e
 | **Change every title at once** | Give them the same layer name, select one and press ⌥⌘A, then change it. Or ⌘-click the ones you want |
 | **Copy it to another board or file** | ⌘C, go there, ⌘V |
 | **Save a still picture** | Move the playhead, then **Export** > **Picture** |
+| **Tilt it in 3D** | Select it and use **3D** in the panel on the right: X tips it back or forward, Y turns it left or right, Z is how strong the perspective is |
 | **Animate it** | Turn on **Animate**, move the playhead, then move or change something |
 | **Zoom** | Pinch, or hold ⌘ (Ctrl) and scroll |
 | **Pan** | Scroll with two fingers, or hold Space and drag |
