@@ -4,8 +4,8 @@
 import { KEYABLE, applyEdits } from '../core/edits.ts'
 import { scene, toFrame, toWorld, type Measure } from '../core/frames.ts'
 import type { Box } from '../core/geometry.ts'
-import { animated, resolve } from '../core/keyframes.ts'
-import { FPS, ancestors, type Board, type Doc, type Layer, type Prop } from '../core/model.ts'
+import { animated, quantize, resolve } from '../core/keyframes.ts'
+import { FPS, ancestors, moves, tops, type Board, type Doc, type Layer, type Prop } from '../core/model.ts'
 
 export const app = {
   project: '',
@@ -103,25 +103,47 @@ export async function post(path: string, body: unknown = {}): Promise<any> {
 
 export const doc = () => shown
 export const board = (): Board | undefined => shown?.boards.find(b => b.id === app.boardID) ?? shown?.boards[0]
+/** What is selected on the board being worked on. */
 export const selected = (): Layer[] => board()?.layers.filter(l => app.selection.has(l.id)) ?? []
+/** The board a layer is on. */
+export const boardOf = (id: string): Board | undefined => [board(), ...shown?.boards ?? []].find(b => b?.layers.some(l => l.id === id))
+/** What is selected on every board, this one's first. */
+export const chosen = (): Layer[] => [...selected(), ...(shown?.boards ?? []).filter(b => b !== board()).flatMap(b => b.layers.filter(l => app.selection.has(l.id)))]
+/** The same, without what is inside something else that is selected. */
+export const chosenTops = (): Layer[] => { const ls = chosen(); return (shown?.boards ?? []).flatMap(b => tops(b, ls.filter(l => b.layers.includes(l)))) }
+/** The layers like this one on every board: the same kind, by the same name. */
+export const alike = (l: Layer): Layer[] => (shown?.boards ?? []).flatMap(b => b.layers.filter(x => x.type === l.type && x.name === l.name && !x.locked))
+
+/** Where the playhead of each board not being worked on was left. */
+export const playheads = new Map<string, number>()
+/** A board not looked at yet shows some way in, since an animation often opens on nothing. */
+export const playhead = (b: Board) => Math.min(playheads.get(b.id) ?? (moves(b) ? quantize(b.duration * 0.3) : 0), b.duration)
 
 let measure: Measure = l => ({ width: l.size[0], height: l.size[1] })
 export const measureWith = (m: Measure) => { measure = m }
-let made: { of: Board; t: number; all: Map<string, Layer> } | null = null
+let made = new WeakMap<Board, { t: number; all: Map<string, Layer> }>()
 /** For when what a font measures has changed. */
-export const remeasure = () => { made = null }
-function all() {
-  const b = board()
-  if (!b) return new Map<string, Layer>()
-  if (made?.of !== b || made.t !== app.time) made = { of: b, t: app.time, all: scene(b, app.time, measure) }
-  return made.all
+export const remeasure = () => { made = new WeakMap() }
+const timeOn = (b: Board) => b === board() ? app.time : playhead(b)
+function all(b: Board) {
+  const t = timeOn(b)
+  let m = made.get(b)
+  if (m?.t !== t) made.set(b, m = { t, all: scene(b, t, measure) })
+  return m.all
+}
+/** A layer as it is at its board's playhead. */
+function find(id: string): Layer | undefined {
+  const here = board(), l = here && all(here).get(id)
+  if (l) return l
+  const b = boardOf(id)
+  return b && all(b).get(id)
 }
 /** A layer at the playhead, in its own frame. */
-export const now = (l: Layer): Layer => all().get(l.id) ?? resolve(l, app.time)
+export const now = (l: Layer): Layer => find(l.id) ?? resolve(l, app.time)
 /** A layer at the playhead, where it is on the board. */
-export const seen = (l: Layer): Layer => toWorld(now(l), l.parent, id => all().get(id))
+export const seen = (l: Layer): Layer => toWorld(now(l), l.parent, find)
 /** A place on the board, as a frame would have it. */
-export const within = <T extends Box>(x: T, parent: string | null): T => toFrame(x, parent, id => all().get(id))
+export const within = <T extends Box>(x: T, parent: string | null): T => toFrame(x, parent, find)
 
 export function select(ids: string[], add = false) {
   if (add) for (const id of ids) app.selection.has(id) ? app.selection.delete(id) : app.selection.add(id)
@@ -142,13 +164,14 @@ const drives = (k: string): Prop[] => k === 'x' || k === 'y' ? ['center'] : k ==
 export function change(l: Layer, props: Record<string, any>): any[] {
   const keys = Object.fromEntries(Object.entries(props).filter(([k]) => KEYABLE.has(k)))
   const rest = Object.fromEntries(Object.entries(props).filter(([k]) => !KEYABLE.has(k)))
-  if (!app.recording || !Object.keys(keys).length) return [{ op: 'set', layer: l.id, props, time: app.time }]
+  const home = boardOf(l.id), t = home ? timeOn(home) : app.time
+  if (!app.recording || !Object.keys(keys).length) return [{ op: 'set', layer: l.id, props, time: t }]
   const out: any[] = []
   if (Object.keys(rest).length) out.push({ op: 'set', layer: l.id, props: rest })
   // The first key of a property also pins what it was at the start, or there is nothing to move from.
   const had = animated(l), fresh = [...new Set(Object.keys(keys).flatMap(drives))].filter(p => !had.includes(p))
-  if (fresh.length && app.time > l.start + 1 / FPS)
+  if (fresh.length && t > l.start + 1 / FPS)
     out.push({ op: 'keyframe', layer: l.id, time: l.start, props: Object.fromEntries(fresh.map(p => [p, l[p]])) })
-  out.push({ op: 'keyframe', layer: l.id, time: app.time, props: keys })
+  out.push({ op: 'keyframe', layer: l.id, time: t, props: keys })
   return out
 }

@@ -6,7 +6,7 @@ import { bounds } from '../core/geometry.ts'
 import { nearest } from '../core/google.ts'
 import { chooseFont, have, weightsOf } from './fonts.ts'
 import { icon, iconButton } from './icons.ts'
-import { app, board, change, commit, doc, now, preview, rewind, seen, selected, within } from './state.ts'
+import { alike, app, board, boardOf, change, chosen as everything, commit, doc, now, preview, rewind, seen, selected, within } from './state.ts'
 import { TYPE_ICON } from './timeline.ts'
 import { toast } from './ui.ts'
 
@@ -21,12 +21,12 @@ let refreshers: (() => void)[] = []
 let shape = ''
 
 export function inspector() {
-  const ls = selected(), b = board()
+  const ls = everything(), b = board()
   if (!b) { panel.replaceChildren(); shape = ''; return }
   const l = ls[0]
   const kind = (f: Fill) => typeof f === 'string' ? 'solid' : `${f.kind}${f.colors.length}`
   const key = app.key && l?.keys.find(k => Math.abs(k.time - app.key!.time) < 0.01)
-  const next = JSON.stringify([b.id, ls.map(l => l.id), l && [l.type, kind(now(l).fill), !!l.stroke, !!l.shadow, !!l.greenScreen, !!l.tint, l.revealStyle, l.freezeAt !== null, animated(l), l.layout && [l.layout.flow, l.layout.hug], parentOf(l)?.layout?.hug], l ? 0 : [kind(b.background), !!b.beat], key && [app.key, Object.keys(key.values)], doc()?.boards.length])
+  const next = JSON.stringify([b.id, ls.map(l => l.id), l && ls.length === 1 && alike(l).length > 1, l && [l.type, kind(now(l).fill), !!l.stroke, !!l.shadow, !!l.greenScreen, !!l.tint, l.revealStyle, l.freezeAt !== null, animated(l), l.layout && [l.layout.flow, l.layout.hug], parentOf(l)?.layout?.hug], l ? 0 : [kind(b.background), !!b.beat], key && [app.key, Object.keys(key.values)], doc()?.boards.length])
   if (next === shape) { for (const r of refreshers) r(); return }
   shape = next
   refreshers = []
@@ -84,7 +84,8 @@ let scrubbing = false
 const send = (edits: any[]) => { scrubbing ? preview(edits) : void commit(edits) }
 const scrubs = new WeakMap<HTMLElement, (g: HTMLElement) => void>()
 
-function number(read: () => number, write: (v: number) => void, o: { min?: number; max?: number; step?: number } = {}) {
+function number(read: () => number, write: (v: number) => void, o: { min?: number; max?: number; step?: number; mixed?: () => boolean } = {}) {
+  const show = () => { const m = o.mixed?.(); i.value = m ? '' : String(round(read())); i.placeholder = m ? 'Mixed' : '' }
   const i = document.createElement('input')
   i.type = 'number'
   i.step = String(o.step ?? 1)
@@ -92,10 +93,10 @@ function number(read: () => number, write: (v: number) => void, o: { min?: numbe
   if (o.max !== undefined) i.max = String(o.max)
   i.onchange = () => {
     const v = i.valueAsNumber
-    if (Number.isFinite(v) && Math.abs(v - round(read())) > 1e-9) write(Math.min(Math.max(v, o.min ?? -1e6), o.max ?? 1e6))
-    i.value = String(round(read()))
+    if (Number.isFinite(v) && (o.mixed?.() || Math.abs(v - round(read())) > 1e-9)) write(Math.min(Math.max(v, o.min ?? -1e6), o.max ?? 1e6))
+    show()
   }
-  i.onkeydown = e => { if (e.key === 'Enter') i.blur(); if (e.key === 'Escape') { i.value = String(round(read())); i.blur() } }
+  i.onkeydown = e => { if (e.key === 'Enter') i.blur(); if (e.key === 'Escape') { show(); i.blur() } }
   scrubs.set(i, g => {
     let from = 0, x = 0, last = 0, on = false
     const to = (v: number, live: boolean) => { rewind(); scrubbing = live; write(v); scrubbing = false }
@@ -109,7 +110,7 @@ function number(read: () => number, write: (v: number) => void, o: { min?: numbe
     g.onpointerup = () => { if (!on) return; on = false; last !== from ? to(last, false) : (i.focus(), i.select()) }
     g.onpointercancel = () => { if (!on) return; on = false; rewind(); preview([]) }
   })
-  refreshers.push(() => { if (document.activeElement !== i) i.value = String(round(read())) })
+  refreshers.push(() => { if (document.activeElement !== i) show() })
   return i
 }
 function fontButton(read: () => string, pick: (family: string) => void) {
@@ -195,11 +196,13 @@ function fillFields(read: () => Fill, write: (f: Fill) => any[]): HTMLElement[] 
 function layerPanel(chosen: Layer[]): HTMLElement[] {
   const ids = chosen.map(l => l.id)
   // Found again each time: the document under the panel is replaced on every change.
-  const all = () => board()?.layers.filter(l => ids.includes(l.id)) ?? []
+  const all = () => everything().filter(l => ids.includes(l.id))
   const first = () => all()[0] ?? chosen[0]!
   const cur = () => now(first())
   const edits = (p: any) => all().flatMap(l => change(l, p))
   const set = (p: any) => send(edits(p))
+  /** Whether the ones selected differ. */
+  const mixed = (p: keyof Layer) => () => new Set(all().map(l => JSON.stringify(now(l)[p]))).size > 1
 
   /** A diamond beside an animatable value: filled where there is a key. Click to add or remove one. */
   const diamond = (p: Prop) => {
@@ -218,10 +221,10 @@ function layerPanel(chosen: Layer[]): HTMLElement[] {
     })
     return b
   }
-  const num = (glyph: string, tip: string, p: Prop, o: any = {}) => box(glyph, tip, number(() => cur()[p] as number, v => set({ [p]: v }), o), diamond(p))
-  const pct = (glyph: string, tip: string, p: Prop, max = 100) => box(glyph, `${tip} (%)`, number(() => (cur()[p] as number) * 100, v => set({ [p]: v / 100 }), { min: 0, max, step: 1 }), diamond(p))
+  const num = (glyph: string, tip: string, p: Prop, o: any = {}) => box(glyph, tip, number(() => cur()[p] as number, v => set({ [p]: v }), { ...o, mixed: mixed(p) }), diamond(p))
+  const pct = (glyph: string, tip: string, p: Prop, max = 100) => box(glyph, `${tip} (%)`, number(() => (cur()[p] as number) * 100, v => set({ [p]: v / 100 }), { min: 0, max, step: 1, mixed: mixed(p) }), diamond(p))
   const l = chosen[0]!, one = chosen.length === 1
-  const visual = chosen.every(l => l.type !== 'audio'), text = one && l.type === 'text', media = one && (l.type === 'video' || l.type === 'audio')
+  const visual = chosen.every(l => l.type !== 'audio'), text = chosen.every(l => l.type === 'text'), media = one && (l.type === 'video' || l.type === 'audio')
   const picture = one && (l.type === 'image' || l.type === 'video')
   const boxy = one && ['rectangle', 'image', 'video', 'frame'].includes(l.type)
   const out: (HTMLElement | null)[] = []
@@ -229,8 +232,10 @@ function layerPanel(chosen: Layer[]): HTMLElement[] {
   const title = document.createElement('h2'), name = document.createElement('span')
   refreshers.push(() => { name.textContent = one ? first().name : `${all().length} layers` })
   const order = (to: string) => { commit(all().map(l => ({ op: 'order', layer: l.id, to }))) }
+  const across = new Set(chosen.map(l => boardOf(l.id))).size > 1
   title.append(icon(one ? TYPE_ICON[l.type] : 'dashboard'), name,
     ...(one && l.type === 'frame' ? [iconButton('ungroup', 'Take the frame away and leave what is in it (⇧⌘G)', () => actions.ungroup())] : []),
+    ...(one && alike(l).length > 1 ? [iconButton('select_all', `Select every layer called “${l.name}”, on all boards (⌥⌘A)`, () => actions.alike())] : []),
     iconButton('flip_to_front', 'Bring forward (⌘])', () => order('forward')), iconButton('flip_to_back', 'Send backward (⌘[)', () => order('backward')),
     iconButton('content_copy', 'Duplicate (⌘D)', () => actions.duplicate()), iconButton('delete', 'Delete', () => actions.remove()))
   out.push(title)
@@ -270,7 +275,7 @@ function layerPanel(chosen: Layer[]): HTMLElement[] {
       center[i] += (v - size[i]) / 2; size[i] = v
       set({ size, center })
     }, { min: 1 }), diamond('size'))
-    out.push(section('Layout', [bar, one && pair(edge('x', 0), edge('y', 1)), one && pair(side('W', 'Width', 0), side('H', 'Height', 1)),
+    out.push(section('Layout', [!across && bar, one && pair(edge('x', 0), edge('y', 1)), one && pair(side('W', 'Width', 0), side('H', 'Height', 1)),
       pair(num('rotate_right', 'Rotation', 'rotation'), pct('zoom_out_map', 'Scale', 'scale', 2000))]))
   }
   const home = one ? parentOf(l) : undefined
@@ -292,19 +297,19 @@ function layerPanel(chosen: Layer[]): HTMLElement[] {
     l.layout ? minus('Remove the layout', () => unlay(first())) : plus('Arrange what is inside in a row or a column', () => lay(first()))))
   }
   if (text) out.push(section('Text', [
-    box('fit_width', 'Box', choice(['box', 'width', 'height'], () => first().fit, v => set(v === 'width' ? { fit: v } : { fit: v, size: now(first()).size }), s => ({ box: 'Fixed size', width: 'As wide as the words', height: 'As tall as the words' })[s]!)),
-    box('text_fields', 'Font', fontButton(() => first().font, async family => { try { await have(family) } catch (e) { return toast((e as Error).message) } set({ font: family, weight: nearest(weightsOf(family), first().weight) }) })),
-    pair(box('format_size', 'Size', number(() => cur().fontSize, v => set({ fontSize: v }), { min: 4, max: 800 }), diamond('fontSize')), box('B', 'Weight', choice(() => weightsOf(first().font).map(String), () => String(first().weight), v => set({ weight: Number(v) })))),
-    pair(box('format_line_spacing', 'Line height', number(() => first().lineHeight, v => set({ lineHeight: v }), { min: 0.5, max: 3, step: 0.05 })), box('format_letter_spacing', 'Letter spacing (% of size)', number(() => first().letterSpacing, v => set({ letterSpacing: v }), { min: -20, max: 100 }))),
+    one && box('fit_width', 'Box', choice(['box', 'width', 'height'], () => first().fit, v => set(v === 'width' ? { fit: v } : { fit: v, size: now(first()).size }), s => ({ box: 'Fixed size', width: 'As wide as the words', height: 'As tall as the words' })[s]!)),
+    box('text_fields', 'Font', fontButton(() => first().font, async family => { try { await have(family) } catch (e) { return toast((e as Error).message) } send(all().flatMap(l => change(l, { font: family, weight: nearest(weightsOf(family), l.weight) }))) })),
+    pair(box('format_size', 'Size', number(() => cur().fontSize, v => set({ fontSize: v }), { min: 4, max: 800, mixed: mixed('fontSize') }), diamond('fontSize')), box('B', 'Weight', choice(() => weightsOf(first().font).map(String), () => String(first().weight), v => set({ weight: Number(v) })))),
+    pair(box('format_line_spacing', 'Line height', number(() => first().lineHeight, v => set({ lineHeight: v }), { min: 0.5, max: 3, step: 0.05, mixed: mixed('lineHeight') })), box('format_letter_spacing', 'Letter spacing (% of size)', number(() => first().letterSpacing, v => set({ letterSpacing: v }), { min: -20, max: 100, mixed: mixed('letterSpacing') }))),
     segments([['left', 'format_align_left', 'Align text left'], ['center', 'format_align_center', 'Center text'], ['right', 'format_align_right', 'Align text right']], () => first().align, v => set({ align: v })),
     colour(() => cur().textColor, v => edits({ textColor: v }), diamond('textColor')),
-    field('Reveal', choice(['none', 'fade', 'rise', 'blur', 'pop', 'typewriter'], () => first().revealStyle ?? 'none', v => {
+    one && field('Reveal', choice(['none', 'fade', 'rise', 'blur', 'pop', 'typewriter'], () => first().revealStyle ?? 'none', v => {
       if (v === 'none') return set({ revealStyle: null })
       // Choosing a reveal should show one, so the first choice also writes the two keys that play it.
       const l = first(), fresh = !animated(l).includes('reveal')
       commit([{ op: 'set', layer: l.id, props: { revealStyle: v } }, ...(fresh ? [{ op: 'animate', layer: l.id, at: l.start, duration: Math.min(0.8, layerEnd(l, board()!) - l.start), from: { reveal: 0 }, to: { reveal: 1 }, easing: 'easeOut' }] : [])])
     })),
-    l.revealStyle ? pair(box('title', 'Reveal by', choice(['word', 'character', 'line'], () => first().revealUnit, v => set({ revealUnit: v }))), pct('animation', 'Revealed', 'reveal')) : null]))
+    one && l.revealStyle ? pair(box('title', 'Reveal by', choice(['word', 'character', 'line'], () => first().revealUnit, v => set({ revealUnit: v }))), pct('animation', 'Revealed', 'reveal')) : null]))
   if (picture) {
     const b = iconButton('crop', 'Crop (C, or double-click the picture)', () => actions.crop())
     refreshers.push(() => { b.ariaPressed = String(!!app.cropping) })
@@ -367,7 +372,7 @@ function layerPanel(chosen: Layer[]): HTMLElement[] {
     pair(...(['x', 'y'] as const).map(p => box(p.toUpperCase(), p === 'x' ? 'Across' : 'Down', number(() => first().shadow?.[p] ?? 0, v => set({ shadow: { ...first().shadow, [p]: v } })))),
       box('blur_circular', 'Shadow blur', number(() => first().shadow?.blur ?? 0, v => set({ shadow: { ...first().shadow, blur: v } }), { min: 0 })))] : [],
     l.shadow ? minus('Remove the shadow', () => set({ shadow: null })) : plus('Add a shadow', () => set({ shadow: {} }))))
-  out.push(section('Time', [pair(box('first_page', 'Appears at (seconds)', number(() => first().start, v => set({ start: v }), { min: 0, step: 0.1 })), box('last_page', 'Ends at (seconds)', number(() => layerEnd(first(), board()!), v => set({ end: v }), { min: 0, step: 0.1 })))]))
+  out.push(section('Time', [pair(box('first_page', 'Appears at (seconds)', number(() => first().start, v => set({ start: v }), { min: 0, step: 0.1 })), box('last_page', 'Ends at (seconds)', number(() => layerEnd(first(), boardOf(first().id) ?? board()!), v => set({ end: v }), { min: 0, step: 0.1 })))]))
   return out.filter(x => x !== null)
 }
 /** Ask the browser for a colour off the screen. */
@@ -376,9 +381,9 @@ async function dropper(): Promise<string | null> {
   if (!Dropper) { toast('This browser cannot pick colors off the screen. Use Chrome or Edge.'); return null }
   return new Dropper().open().then((r: any) => r.sRGBHex, () => null)
 }
-export const actions = { cutout: (_: Layer) => {}, cutting: () => false, findBeat: (_: Layer) => {}, backdropOf: async (_: Layer): Promise<string | null> => null, duplicate() {}, remove() {}, crop() {}, group() {}, ungroup() {} }
+export const actions = { alike() {}, cutout: (_: Layer) => {}, cutting: () => false, findBeat: (_: Layer) => {}, backdropOf: async (_: Layer): Promise<string | null> => null, duplicate() {}, remove() {}, crop() {}, group() {}, ungroup() {} }
 
-const parentOf = (l: Layer) => l.parent ? board()?.layers.find(f => f.id === l.parent) : undefined
+const parentOf = (l: Layer) => l.parent ? boardOf(l.id)?.layers.find(f => f.id === l.parent) : undefined
 /** A layout begins as close as it can come to how things already are. */
 function lay(f: Layer) {
   const ks = board()!.layers.filter(k => k.parent === f.id && k.type !== 'audio'), c = ks.map(k => now(k).center)

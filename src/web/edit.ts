@@ -2,10 +2,10 @@
 
 import { ancestors, isVisible, subtree, tops, type Layer } from '../core/model.ts'
 import { resizeCrop, slideCrop, visibleCrop, bounds, corners, handlePoint, hits, pivot, resize, snap, toBoard, type Handle, type Point } from '../core/geometry.ts'
-import { boardAt } from './view.ts'
+import { boardAt, row } from './view.ts'
 import { moveInto } from './tree.ts'
 import { toast } from './ui.ts'
-import { app, board, change, changed, commit, drop, now, preview, seen, within, select, selected } from './state.ts'
+import { app, board, change, changed, chosen, commit, drop, now, preview, seen, within, select, selected } from './state.ts'
 
 const HANDLES: Handle[] = [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]]
 const NS = 'http://www.w3.org/2000/svg'
@@ -40,7 +40,10 @@ export function overlay() {
   const over = b.layers.find(l => l.id === app.hover && l.type !== 'audio' && !app.selection.has(l.id) && isVisible(l, b, app.time))
   if (over) add('polygon', { points: corners(seen(over)).map(p => px(p).join()).join(' '), class: 'outline' })
   for (const l of ls) add('polygon', { points: corners(l).map(p => px(p).join()).join(' '), class: 'outline' })
-  if (ls.length !== 1 || ls[0]!.locked) return
+  // And on the other boards, where they stand.
+  for (const { b: o, x } of row()) if (o.id !== b.id)
+    for (const l of o.layers) if (app.selection.has(l.id) && l.type !== 'audio') add('polygon', { points: corners(seen(l)).map(p => px([p[0] + x, p[1]]).join()).join(' '), class: 'outline' })
+  if (ls.length !== 1 || chosen().length !== 1 || ls[0]!.locked) return
   const l = ls[0]!
   const top = px(handlePoint(l, [0, -1])), a = (l.rotation - 90) * Math.PI / 180
   const knob: Point = [top[0] + Math.cos(a) * 24, top[1] + Math.sin(a) * 24]
@@ -66,9 +69,11 @@ function deepest(p: Point, skip: Layer[] = [], only?: Layer['type']): Layer | un
   })
 }
 /** A frame is picked as one thing until you have gone into it, which is to say until something in it is selected. */
-function pick(p: Point): Layer | undefined {
+function pick(p: Point, add = false): Layer | undefined {
   const b = board(), hit = deepest(p)
   if (!b || !hit) return
+  // Adding to things that are inside frames on other boards, it is the one inside that is meant.
+  if (add && !selected().length && chosen().length && chosen().every(l => l.parent)) return hit
   const entered = new Set(selected().flatMap(l => ancestors(b, l)))
   return [hit, ...ancestors(b, hit)].findLast(l => !entered.has(l)) ?? hit
 }
@@ -86,7 +91,9 @@ export function startEditing(pause: () => void, focus: (board: string, keep?: st
     const target = e.target as Element
     // A press on another board is a press on that board, so it can pick up what is there.
     const over = target.hasAttribute('data-handle') || target.hasAttribute('data-rotate') ? null : boardAt(point(e))
-    if (over) focus(over.b.id)
+    const add = e.shiftKey || e.metaKey || e.ctrlKey
+    // With ⇧ or ⌘ what is picked on the other boards stays picked.
+    if (over) focus(over.b.id, add ? [...app.selection] : [])
     const p = point(e)
     const handle = target.getAttribute('data-handle'), only = selected()[0]
     const base = { from: p, x: e.clientX, y: e.clientY, travelled: false, edits: [] }
@@ -97,8 +104,7 @@ export function startEditing(pause: () => void, focus: (board: string, keep?: st
     } else if (handle && only) drag = { ...base, move: resizing(only, handle.split(',').map(Number) as Handle) }
     else if (target.hasAttribute('data-rotate') && only) drag = { ...base, move: rotating(only, p) }
     else {
-      const hit = pick(p)
-      const add = e.shiftKey || e.metaKey || e.ctrlKey
+      const hit = pick(p, add)
       const inside = selected().some(l => !l.locked && hits(seen(l), p))
       let click: (() => void) | undefined
       if (!hit && !inside) { if (!add) select([]) ; return }

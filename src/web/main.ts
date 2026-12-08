@@ -20,7 +20,7 @@ import { beatTime, heardOf, onBoard } from '../core/beat.ts'
 import { exportVideo, picture, screenshot } from './output.ts'
 import { boardAt, carryOver, centerBoard, fitBoard, place, row, startView, view, spaceDown, startSpace, zoomKey } from './view.ts'
 import { startPanes } from './panes.ts'
-import { app, arrived, board, change, changed, commit, doc, measureWith, now, onChange, post, remeasure, seen, select, selected, within } from './state.ts'
+import { alike, app, arrived, board, change, changed, chosen, chosenTops, playhead, playheads, commit, doc, measureWith, now, onChange, post, remeasure, seen, select, selected, within } from './state.ts'
 import { startTimeline, timeline } from './timeline.ts'
 import { addFonts, isFont, showSettings, startSettings } from './settings.ts'
 import { filesChanged, showFiles, startFiles } from './files.ts'
@@ -34,10 +34,8 @@ await loadFonts(renderer)
 
 type Frames = Map<string, HTMLCanvasElement | OffscreenCanvas>
 let frames: Frames = new Map()
-/** The boards not being worked on: where each one's playhead was left, and its clips' frames there. */
-const playheads = new Map<string, number>(), held = new Map<string, { key: string; frames: Frames }>()
-/** A board not looked at yet shows some way in, since an animation often opens on nothing. */
-const playhead = (b: Board) => Math.min(playheads.get(b.id) ?? (moves(b) ? quantize(b.duration * 0.3) : 0), b.duration)
+/** The boards not being worked on: their clips' frames where each one's playhead was left. */
+const held = new Map<string, { key: string; frames: Frames }>()
 /** A layer dragged over another board is still drawn with the frame it had. */
 const assets = () => media.assets(new Map([...[...held.values()].flatMap(h => [...h.frames]), ...frames]))
 
@@ -259,7 +257,7 @@ function boards() {
 }
 
 const names = $('names')
-names.onclick = e => { const id = (e.target as HTMLElement).dataset.id; if (id) focus(id) }
+names.onclick = e => { const id = (e.target as HTMLElement).dataset.id; if (id) focus(id, e.shiftKey || e.metaKey || e.ctrlKey ? [...app.selection] : []) }
 names.oncontextmenu = e => { const el = e.target as HTMLElement; e.preventDefault(); if (el.dataset.id) boardMenu(el.dataset.id, el) }
 names.ondblclick = e => { const id = (e.target as HTMLElement).dataset.id; if (id) { focus(id); fitBoard() } }
 
@@ -389,7 +387,7 @@ addEventListener('drop', e => { e.preventDefault(); $('stage').classList.remove(
 const aim = (e: DragEvent) => { const over = boardAt(point(e)); if (over) focus(over.b.id); return point(e) }
 
 actions.duplicate = async () => {
-  const ids = await commit(tops(board()!, selected()).map(l => ({ op: 'duplicate', layer: l.id })))
+  const ids = await commit(chosenTops().map(l => ({ op: 'duplicate', layer: l.id })))
   if (ids.length) select(ids)
 }
 /** Split and Freeze act on what is selected, at the playhead. */
@@ -458,8 +456,17 @@ actions.backdropOf = async l => {
   return '#' + [0, 1, 2].map(i => edge.map(p => p[i]!).sort((a, b) => a - b)[edge.length >> 1]!.toString(16).padStart(2, '0')).join('').toUpperCase()
 }
 
+/** The same layer on every board, to change them all at once. */
+actions.alike = () => {
+  const l = chosen()[0]
+  if (!l) return toast('Select a layer first')
+  const ls = alike(l)
+  if (ls.length < 2) return toast(`Nothing else is called “${l.name}”`)
+  select(ls.map(l => l.id))
+  toast(`Selected ${ls.length} layers called “${l.name}”`)
+}
 actions.remove = () => {
-  const ls = selected()
+  const ls = chosenTops()
   if (app.key) {
     const { layer, time } = app.key
     app.key = null
@@ -467,7 +474,7 @@ actions.remove = () => {
   } else if (ls.length) {
     app.selection.clear()
     // A locked layer is locked so that it cannot be lost by accident.
-    commit(tops(board()!, ls.filter(l => !l.locked)).map(l => ({ op: 'delete', layer: l.id })))
+    commit(ls.filter(l => !l.locked).map(l => ({ op: 'delete', layer: l.id })))
   }
 }
 
@@ -516,8 +523,9 @@ addEventListener('keydown', e => {
   // ⌥ turns the letter into another one.
   if (mod && e.altKey && e.code === 'KeyV') return run(() => attempt(pasteAnimation))
   if (mod && key === 'd') return run(actions.duplicate)
+  if (mod && e.altKey && e.code === 'KeyA') return run(actions.alike)
   if (mod && key === 'a') return run(() => select((board()?.layers ?? []).filter(l => !l.locked && l.parent === (selected()[0]?.parent ?? null)).map(l => l.id)))
-  if (mod && (key === ']' || key === '[')) return run(() => { commit(selected().map(l => ({ op: 'order', layer: l.id, to: key === ']' ? 'forward' : 'backward' }))) })
+  if (mod && (key === ']' || key === '[')) return run(() => { commit(chosen().map(l => ({ op: 'order', layer: l.id, to: key === ']' ? 'forward' : 'backward' }))) })
   if (mod && key === 'g') return run(() => e.shiftKey ? actions.ungroup() : actions.group())
   if (mod && key === '\\') return run(toggleLayers)
   if (mod) return
@@ -533,7 +541,7 @@ addEventListener('keydown', e => {
   if (key === ',' || key === '.') return run(() => { pause(); seek(app.time + (key === '.' ? 1 : -1) / 30) })
   if (arrow) return run(() => {
     const n = e.shiftKey ? 10 : 1
-    commit(tops(board()!, selected()).filter(l => !l.locked && l.type !== 'audio').flatMap(l => { const [x, y] = now(l).center; return change(l, { center: [x + arrow[0] * n, y + arrow[1] * n] }) }))
+    commit(chosenTops().filter(l => !l.locked && l.type !== 'audio').flatMap(l => { const [x, y] = now(l).center; return change(l, { center: [x + arrow[0] * n, y + arrow[1] * n] }) }))
   })
   const kind = ({ t: 'text', r: 'rectangle', o: 'ellipse' } as Record<string, string>)[key]
   if (kind && !e.repeat) run(() => add(kind))
