@@ -141,7 +141,7 @@ function find(id: string): Layer | undefined {
 /** A layer at the playhead, in its own frame. */
 export const now = (l: Layer): Layer => find(l.id) ?? resolve(l, app.time)
 /** A layer at the playhead, where it is on the board. */
-export const seen = (l: Layer): Layer => toWorld(now(l), l.parent, find)
+export const seen = (l: Layer): Layer & Box => toWorld(now(l), l.parent, find)
 /** A place on the board, as a frame would have it. */
 export const within = <T extends Box>(x: T, parent: string | null): T => toFrame(x, parent, find)
 

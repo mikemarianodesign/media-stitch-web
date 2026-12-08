@@ -277,6 +277,8 @@ function layerPanel(chosen: Layer[]): HTMLElement[] {
     }, { min: 1 }), diamond('size'))
     out.push(section('Layout', [!across && bar, one && pair(edge('x', 0), edge('y', 1)), one && pair(side('W', 'Width', 0), side('H', 'Height', 1)),
       pair(num('rotate_right', 'Rotation', 'rotation'), pct('zoom_out_map', 'Scale', 'scale', 2000))]))
+    out.push(section('3D', [pair(num('X', 'Tip back or forward', 'rotateX'), num('Y', 'Turn left or right', 'rotateY')),
+      pair(box('Z', 'Perspective (%): more is more dramatic', number(() => 150_000 / cur().perspective, v => set({ perspective: Math.round(150_000 / v) }), { min: 10, max: 500, step: 5, mixed: mixed('perspective') }), diamond('perspective')))]))
   }
   const home = one ? parentOf(l) : undefined
   if (one && home?.layout && visual) out.push(section('In its frame', [pair(

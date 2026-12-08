@@ -1,7 +1,7 @@
 // Working on the canvas: pick, move, resize, rotate, and type.
 
 import { ancestors, isVisible, subtree, tops, type Layer } from '../core/model.ts'
-import { resizeCrop, slideCrop, uncropped, visibleCrop, bounds, corners, handlePoint, hits, pivot, resize, snap, toBoard, type Box, type Handle, type Point } from '../core/geometry.ts'
+import { resizeCrop, slideCrop, uncropped, visibleCrop, bounds, corners, handlePoint, hits, matrix, pivot, resize, snap, tilted, toBoard, untilted, type Box, type Handle, type Point } from '../core/geometry.ts'
 import { boardAt, row } from './view.ts'
 import { moveInto } from './tree.ts'
 import { toast } from './ui.ts'
@@ -61,11 +61,13 @@ export function overlay() {
   }
   if (ls[0]!.locked) return
   const l = ls[0]!
-  const top = px(handlePoint(l, [0, -1])), a = (l.rotation - 90) * Math.PI / 180
+  // Out past the top edge, whichever way that has come to point.
+  const top = px(handlePoint(l, [0, -1])), mid = px(toBoard(l, [0, 0])), up: Point = [top[0] - mid[0], top[1] - mid[1]]
+  const a = Math.hypot(...up) > 0.5 ? Math.atan2(up[1], up[0]) : (l.rotation - 90) * Math.PI / 180
   const knob: Point = [top[0] + Math.cos(a) * 24, top[1] + Math.sin(a) * 24]
   if (!app.cropping) add('line', { x1: top[0], y1: top[1], x2: knob[0], y2: knob[1], class: 'outline' })
   if (!app.cropping) add('circle', { cx: knob[0], cy: knob[1], r: 6, class: 'knob', 'data-rotate': 1 })
-  for (const h of HANDLES) square(handlePoint(l, h), h, l.rotation)
+  for (const h of HANDLES) square(handlePoint(l, h), h, a * 180 / Math.PI + 90)
 }
 
 // MARK: dragging
@@ -242,7 +244,11 @@ function moving(): Drag['move'] {
       if (!(e.shiftKey && dx === 0)) { dx += sx.by; app.guides.x = sx.at }
       if (!(e.shiftKey && dy === 0)) { dy += sy.by; app.guides.y = sy.at }
     }
-    return [...ls, ...others].flatMap(({ l, t }) => put(l, { center: [t.center[0] + dx, t.center[1] + dy] }, t))
+    return [...ls, ...others].flatMap(({ l, t }) => {
+      // In a tilted frame it keeps to the frame's own plane.
+      const a = untilted(t, from), z = untilted(t, [from[0] + dx, from[1] + dy])
+      return put(l, { center: [t.center[0] + z[0] - a[0], t.center[1] + z[1] - a[1]] }, t)
+    })
   }
 }
 const movable = () => tops(board()!, selected()).filter(l => !l.locked && l.type !== 'audio')
@@ -267,7 +273,7 @@ function shuffling(l: Layer): Drag['move'] {
   const b = board()!, f = b.layers.find(x => x.id === l.parent)!, i = f.layout!.flow === 'column' ? 1 : 0
   const others = b.layers.filter(x => x.parent === f.id && x !== l).map(x => ({ id: x.id, mid: now(x).center[i] }))
   return p => {
-    const local = within({ ...seen(l), center: p }, f.id).center[i], next = others.find(o => o.mid > local), last = others.at(-1)
+    const local = within({ ...seen(l), center: untilted(seen(l), p) }, f.id).center[i], next = others.find(o => o.mid > local), last = others.at(-1)
     return next ? [{ op: 'place', layers: [l.id], before: next.id }] : last ? [{ op: 'place', layers: [l.id], after: last.id }] : []
   }
 }
@@ -386,6 +392,10 @@ function placeEditor() {
     left: r.left - s.left + x * k + 'px', top: r.top - s.top + y * k + 'px', width: l.size[0] + 'px', height: l.size[1] + 'px',
     transform: `translate(-50%, -50%) rotate(${l.rotation}deg) scale(${l.scale * k})`,
   })
+  if (tilted(l) || l.outer) {
+    const [a, b, c, d, e, f, g, h, i] = matrix(l)
+    Object.assign(editor.style, { left: r.left - s.left + 'px', top: r.top - s.top + 'px', transform: `translate(-50%, -50%) scale(${k}) matrix3d(${[a, d, 0, g, b, e, 0, h, 0, 0, 1, 0, c, f, 0, i].join()})` })
+  }
   Object.assign(words.style, {
     font: `${l.weight} ${l.fontSize}px/${l.lineHeight} "${l.font}", Inter`, color: l.textColor, textAlign: l.align,
     letterSpacing: l.letterSpacing / 100 + 'em', whiteSpace: l.fit === 'width' ? 'pre' : '',

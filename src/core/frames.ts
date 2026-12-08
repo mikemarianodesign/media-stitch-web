@@ -1,20 +1,21 @@
 // Frames: layers that hold other layers. The list stays flat and a layer names its frame; its place is
 // measured from the frame's top-left corner, so a frame that moves, turns or fades takes its contents along.
 
-import { pivotOf, toBoard, toLocal, type Box } from './geometry.ts'
+import { inverse, matrix, pivotOf, shifted, tilted, times, toBoard, toLocal, type Box, type Mat } from './geometry.ts'
 import { resolve } from './keyframes.ts'
 import { childIndex, type Board, type Layer } from './model.ts'
 
 type Get = (id: string) => Layer | undefined
 type Place = Pick<Layer, 'center' | 'rotation' | 'scale'>
 
-/** From inside a frame to the space the frame is in. Frames only move, turn and scale evenly, so a box stays a box. */
+const flat = <T extends Box>(f: T): T => ({ ...f, rotateX: 0, rotateY: 0, outer: undefined })
+/** From inside a frame to the space the frame is in, leaving out any tilt. Frames only move, turn and scale evenly, so a box stays a box. */
 function outOf(l: Box, f: Layer): Place {
-  const v = pivotOf(l), [x, y] = toBoard(f, [l.center[0] + v[0] - f.size[0] / 2, l.center[1] + v[1] - f.size[1] / 2])
+  const v = pivotOf(l), [x, y] = toBoard(flat(f), [l.center[0] + v[0] - f.size[0] / 2, l.center[1] + v[1] - f.size[1] / 2])
   return { center: [x - v[0], y - v[1]], rotation: l.rotation + f.rotation, scale: l.scale * f.scale }
 }
 function into(l: Box, f: Layer): Place {
-  const v = pivotOf(l), k = { ...f, scale: f.scale || 1 }, [x, y] = toLocal(k, [l.center[0] + v[0], l.center[1] + v[1]])
+  const v = pivotOf(l), k = { ...flat(f), scale: f.scale || 1 }, [x, y] = toLocal(k, [l.center[0] + v[0], l.center[1] + v[1]])
   return { center: [x + f.size[0] / 2 - v[0], y + f.size[1] / 2 - v[1]], rotation: l.rotation - f.rotation, scale: l.scale / k.scale }
 }
 function chain(parent: string | null, get: Get): Layer[] {
@@ -24,13 +25,21 @@ function chain(parent: string | null, get: Get): Layer[] {
 }
 /** A layer where it is on the board. */
 export function toWorld<T extends Box>(l: T, parent: string | null, get: Get): T {
-  for (const f of chain(parent, get)) l = { ...l, ...outOf(l, f) }
-  return l
+  let outer: Mat | undefined
+  for (const f of chain(parent, get)) {
+    if ((outer || tilted(f)) && f.scale > 0) {
+      // What is inside is tilted as the frame is, on top of however it was.
+      const corner = shifted(-f.size[0] / 2, -f.size[1] / 2), to = times(matrix({ ...f, outer: undefined } as Box), corner), was = times(matrix(f, true), corner)
+      outer = times(outer ? times(to, outer) : to, inverse(was))
+    }
+    l = { ...l, ...outOf(l, f) }
+  }
+  return outer ? { ...l, outer } : l
 }
 /** A layer on the board, as its frame would have it. */
 export function toFrame<T extends Box>(l: T, parent: string | null, get: Get): T {
   for (const f of chain(parent, get).reverse()) l = { ...l, ...into(l, f) }
-  return l
+  return l.outer ? { ...l, outer: undefined } : l
 }
 
 const tidy = (v: number) => Math.round(v * 1e6) / 1e6

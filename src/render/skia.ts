@@ -2,7 +2,7 @@
 // cannot disagree. If a board must be drawn some new way, add to this; never fork it.
 
 import type { Canvas, CanvasKit, Image, Paint, Paragraph, RuntimeEffect, Surface, TypefaceFontProvider } from 'canvaskit-wasm'
-import { sliced, uncropped } from '../core/geometry.ts'
+import { inverse, matrix, sliced, through, tilted, uncropped } from '../core/geometry.ts'
 import { scene } from '../core/frames.ts'
 import { rgba } from '../core/keyframes.ts'
 import { colorEffect, colorUniforms, recoloured } from './color.ts'
@@ -55,49 +55,91 @@ export class Renderer {
     const apart = over && board.layers.some(l => l.backgroundBlur || l.keys.some(k => k.values.backgroundBlur))
     if (apart) { canvas.saveLayer(undefined, bounds); canvas.drawRect(bounds, this.paint(s, '#000000', 1, 1, 0, 0)); canvas.drawRect(bounds, this.paint(s, board.background, board.width, board.height, 0, 0)) }
     const all = scene(board, t, this.textSize), kids = childIndex(board.layers)
-    const inside = (id: string | null) => { for (const raw of kids.get(id) ?? []) {
+    this.soft = new Set()
+    for (const l of all.values()) if (l.blur > 0.05 || l.shadow || l.backgroundBlur > 0.05 || (l.revealStyle === 'blur' && l.reveal < 1))
+      for (let x: Layer | undefined = l; x && !this.soft.has(x.id); x = x.parent ? all.get(x.parent) : undefined) this.soft.add(x.id)
+    const inside = (id: string | null, canvas: Canvas) => { for (const raw of kids.get(id) ?? []) {
       if (raw.type === 'audio' || !isVisible(raw, board, t)) continue
       const l = all.get(raw.id)!
       // While a picture is being cropped, all of it shows faintly behind the part that is kept.
       if (raw.id === cropping) this.drawLayer(s, surface, canvas, { ...l, ...uncropped(l), opacity: 0.3, shadow: null, stroke: null, blur: 0, cornerRadius: 0 }, assets, () => {})
-      this.drawLayer(s, surface, canvas, l, assets, () => inside(l.id))
+      this.drawLayer(s, surface, canvas, l, assets, c => inside(l.id, c))
     } }
-    inside(null)
+    inside(null, canvas)
     if (apart) canvas.restore()
     canvas.restore()
     surface.flush()
     s.free()
   }
 
-  private drawLayer(s: Scope, surface: Surface, canvas: Canvas, l: Layer, assets: Assets, contents: () => void) {
+  /** Layers that blur or cast a shadow, or hold one that does. */
+  private soft = new Set<string>()
+  /** Pixels to a point on the canvas being drawn on, before whatever it has been scaled by. */
+  private density = 1
+
+  /** Skia loses blurs and shadows when they are drawn in steep perspective. So those are drawn flat, and the picture of them is tilted. */
+  private drawTilted(s: Scope, surface: Surface, canvas: Canvas, l: Layer, assets: Assets, contents: (c: Canvas) => void) {
+    const ck = this.ck, [w, h] = l.size, flat: Layer = { ...l, center: [0, 0], rotation: 0, rotateX: 0, rotateY: 0, scale: 1, blend: 'normal', backgroundBlur: 0 }
+    // As sharp as where it comes nearest, as far as that goes.
+    const m = [...canvas.getTotalMatrix()], q = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => through(m, [x! * w / 2, y! * h / 2])), along = (i: number, j: number) => Math.hypot(q[i]![0] - q[j]![0], q[i]![1] - q[j]![1])
+    let k = this.density * Math.max(along(0, 1) / w, along(3, 2) / w, along(0, 3) / h, along(1, 2) / h)
+    const was = this.density, recorder = s.keep(new ck.PictureRecorder()), open = l.type === 'frame' && !l.clip && !l.mask, far = Math.max(w, h) + 2000
+    this.density = k
+    const to = recorder.beginRecording(ck.LTRBRect(-far, -far, far, far), open)
+    this.drawLayer(s, surface, to, flat, assets, contents)
+    const drawn = s.keep(recorder.finishRecordingAsPicture())
+    this.density = was
+    const d = l.shadow, edge = l.blur * 3 + 2 + (d ? d.blur * 1.5 + Math.max(Math.abs(d.x), Math.abs(d.y)) : 0) + (l.type === 'text' ? l.fontSize : 0)
+    const [x0, y0, x1, y1] = open ? [...drawn.cullRect()] as [number, number, number, number] : [-w / 2 - edge, -h / 2 - edge, w / 2 + edge, h / 2 + edge]
+    k = Math.min(k, 4096 / Math.max(x1 - x0, y1 - y0))
+    const W = Math.ceil((x1 - x0) * k), H = Math.ceil((y1 - y0) * k)
+    if (!(W > 0 && H > 0)) return
+    const sheet = s.keep(surface.makeSurface({ ...surface.imageInfo(), width: W, height: H, alphaType: ck.AlphaType.Premul })), c = sheet.getCanvas()
+    c.clear(ck.TRANSPARENT)
+    c.scale(k, k)
+    c.translate(-x0, -y0)
+    c.drawPicture(drawn)
+    sheet.flush()
+    const p = s.keep(new ck.Paint())
+    p.setBlendMode(this.blend(l))
+    canvas.drawImageRectOptions(s.keep(sheet.makeImageSnapshot()), ck.XYWHRect(0, 0, W, H), ck.XYWHRect(x0, y0, W / k, H / k), ck.FilterMode.Linear, ck.MipmapMode.None, p)
+  }
+  private blend({ blend }: Layer) {
+    const { BlendMode: B } = this.ck
+    return { normal: B.SrcOver, multiply: B.Multiply, screen: B.Screen, overlay: B.Overlay, plus: B.Plus }[blend]
+  }
+
+  private drawLayer(s: Scope, surface: Surface, canvas: Canvas, l: Layer, assets: Assets, contents: (c: Canvas) => void) {
     if (l.opacity <= 0.001 || l.scale <= 0) return
     const ck = this.ck
     const [w, h] = l.size
+    const place = matrix(l), leans = tilted(l)
+    // Edge on, there is nothing to see.
+    if (leans && !inverse(place).every(Number.isFinite) || Math.abs(Math.cos(l.rotateX * Math.PI / 180) * Math.cos(l.rotateY * Math.PI / 180)) < 0.002) return
     canvas.save()
-    canvas.translate(l.center[0], l.center[1])
-    // Scale and turn about the anchor.
-    const px = (l.anchor[0] - 0.5) * w, py = (l.anchor[1] - 0.5) * h
-    canvas.translate(px, py)
-    canvas.rotate(l.rotation, 0, 0)
-    canvas.scale(l.scale, l.scale)
-    canvas.translate(-px, -py)
+    // Scale, turn and tilt about the anchor.
+    canvas.concat(place)
 
-    if (l.backgroundBlur > 0.05 && (l.type === 'rectangle' || l.type === 'ellipse' || (l.type === 'frame' && !l.mask))) {
+    const glass = l.backgroundBlur > 0.05 && (l.type === 'rectangle' || l.type === 'ellipse' || (l.type === 'frame' && !l.mask))
+    if (glass) {
       const box = ck.XYWHRect(-w / 2, -h / 2, w, h), r = Math.min(l.cornerRadius, w / 2, h / 2)
       canvas.save()
       canvas.clipRRect(l.type === 'ellipse' ? ck.RRectXY(box, w / 2, h / 2) : ck.RRectXY(box, r, r), ck.ClipOp.Intersect, true)
+      // The glass is tilted; what is seen through it is not.
+      if (leans) canvas.concat(inverse(place))
       // A faded layer blurs less. A gradient that fades out takes the blur with it, measured against its strongest color: in steps, each a
       // blur of what the last one left, so it really gets sharper and is not just a sharp picture over a soft one.
       const alphas = typeof l.fill === 'string' ? [1] : l.fill.colors.map(c => rgba(c)[3] / 255), most = Math.max(...alphas)
       const steps = most > 0 && Math.min(...alphas) < most - 0.01 ? 8 : 1
       for (let i = 0; i < steps; i++) {
         // Blurs add up as squares, so these make a radius that grows evenly from nothing: equal ones would start with a jump.
-        const size = l.backgroundBlur * l.opacity * Math.sqrt(2 * i + 1) / steps
+        const size = (leans ? l.scale : 1) * l.backgroundBlur * l.opacity * Math.sqrt(2 * i + 1) / steps
         canvas.saveLayer(undefined, null, s.keep(ck.ImageFilter.MakeBlur(size, size, ck.TileMode.Mirror, null)), undefined, ck.TileMode.Mirror)
         if (steps > 1) {
           const fade = this.paint(s, l.fill, w, h, -w / 2, -h / 2)
           fade.setColorFilter(s.keep(ck.ColorFilter.MakeMatrix([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, steps / most, -i])))
           fade.setBlendMode(ck.BlendMode.DstIn)
+          if (leans) canvas.concat(place)
           // Everywhere, not just the box: at a box's soft edge some of the blur would be left, as a hairline.
           canvas.drawPaint(fade)
         }
@@ -106,12 +148,18 @@ export class Renderer {
       canvas.restore()
     }
 
+    if (leans && this.soft.has(l.id) && (l.blur > 0.05 || l.shadow || l.type === 'frame' || l.type === 'text')) {
+      this.drawTilted(s, surface, canvas, l, assets, contents)
+      canvas.restore()
+      return
+    }
+
     // Opacity, blend, blur and shadow act on the finished layer as one picture.
     const group = l.opacity < 0.999 || l.blend !== 'normal' || l.blur > 0.05 || l.shadow
     if (group) {
       const p = s.keep(new ck.Paint())
       p.setAlphaf(l.opacity)
-      p.setBlendMode({ normal: ck.BlendMode.SrcOver, multiply: ck.BlendMode.Multiply, screen: ck.BlendMode.Screen, overlay: ck.BlendMode.Overlay, plus: ck.BlendMode.Plus }[l.blend])
+      p.setBlendMode(this.blend(l))
       let f = l.blur > 0.05 ? s.keep(ck.ImageFilter.MakeBlur(l.blur, l.blur, ck.TileMode.Decal, null)) : null
       if (l.shadow) f = s.keep(ck.ImageFilter.MakeDropShadow(l.shadow.x, l.shadow.y, l.shadow.blur / 2, l.shadow.blur / 2, this.color(l.shadow.color), f))
       if (f) p.setImageFilter(f)
@@ -131,7 +179,7 @@ export class Renderer {
         canvas.save()
         if (l.clip) canvas.clipRRect(shape, ck.ClipOp.Intersect, true)
         canvas.translate(-w / 2, -h / 2)
-        contents()
+        contents(canvas)
         canvas.restore()
         if (l.mask) {
           // The contents show only as far as the fill is opaque.

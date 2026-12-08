@@ -5,6 +5,7 @@ import { AudioBufferSource, BufferTarget, CanvasSource, Mp4OutputFormat, Output,
 import { master } from '../core/critique.ts'
 import { FPS, ancestors, isVisible, type Board } from '../core/model.ts'
 import { scene, toWorld } from '../core/frames.ts'
+import { tilted } from '../core/geometry.ts'
 import type { Renderer } from '../render/skia.ts'
 import type { Media } from './media.ts'
 
@@ -74,7 +75,7 @@ function warnings(r: Renderer, board: Board, times: number[]): string[] {
     for (const raw of board.layers) {
       if (raw.type !== 'text' || raw.hidden || !isVisible(raw, board, t)) continue
       const l = all.get(raw.id)!, w = toWorld(l, raw.parent, id => all.get(id)), half = r.measure(l).width * w.scale / 2
-      if ([raw, ...ancestors(board, raw)].some(x => all.get(x.id)!.opacity < 0.3) || half < 1 || l.fontSize * w.scale < 40) continue
+      if ([raw, ...ancestors(board, raw)].some(x => all.get(x.id)!.opacity < 0.3 || tilted(all.get(x.id)!)) || half < 1 || l.fontSize * w.scale < 40) continue
       const shift = l.align === 'center' ? 0 : (l.align === 'left' ? -1 : 1) * (l.size[0] * w.scale / 2 - half), left = w.center[0] + shift - half, right = w.center[0] + shift + half
       // Sliding past one edge is meant; both at once is too big, and so is a little over the side.
       const out1 = -left, out2 = right - board.width

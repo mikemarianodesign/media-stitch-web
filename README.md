@@ -63,6 +63,7 @@
 - Frames that group, clip, or mask with a soft fade
 - Auto layout, for buttons and cards that fit what's in them
 - Gradients, strokes, shadows, blur, rounded corners and blend modes
+- 3D tilt, for cards that flip and screens that swing into view
 - Background blur, for frosted glass or a soft fade behind words
 - Align, snap, lock, hide and reorder layers
 - Copy and paste between boards, files and other apps

@@ -56,7 +56,7 @@ function enlarge(l: Layer, by: number, [x, y]: [number, number]) {
   for (const v of [l, ...l.keys.map(k => k.values)]) {
     if (v.center) v.center = [at(v.center[0], x), at(v.center[1], y)]
     if (v.size) v.size = [n(v.size[0]), n(v.size[1])]
-    for (const k of ['fontSize', 'cornerRadius', 'blur', 'backgroundBlur'] as const) if (v[k] !== undefined) v[k] = n(v[k]!)
+    for (const k of ['fontSize', 'cornerRadius', 'blur', 'backgroundBlur', 'perspective'] as const) if (v[k] !== undefined) v[k] = n(v[k]!)
   }
   if (l.stroke) l.stroke = { ...l.stroke, width: n(l.stroke.width) }
   if (l.shadow) l.shadow = { ...l.shadow, x: n(l.shadow.x), y: n(l.shadow.y), blur: n(l.shadow.blur) }
@@ -614,7 +614,8 @@ function keyValues(l: Layer, props: any, t: number): Partial<Animatable> {
         break
       }
       case 'exposure': case 'contrast': case 'saturation': case 'warmth': out[k] = clamp(num(v, k), -1, 1); break
-      case 'rotation': case 'hue': out[k] = num(v, k); break
+      case 'perspective': out[k] = clamp(num(v, k), 100, 100_000); break
+      case 'rotation': case 'rotateX': case 'rotateY': case 'hue': out[k] = num(v, k); break
       case 'fill': out[k] = fill(v); break
       case 'textColor': out[k] = color(v); break
       default: refuse(`${k} cannot be keyframed`)
@@ -625,7 +626,7 @@ function keyValues(l: Layer, props: any, t: number): Partial<Animatable> {
   return out
 }
 
-export const KEYABLE = new Set(['frame', 'center', 'x', 'y', 'size', 'opacity', 'volume', 'reveal', 'scale', 'blur', 'backgroundBlur', 'cornerRadius', 'fontSize', 'rotation', 'fill', 'textColor', 'crop', 'tintAmount', ...ADJUST])
+export const KEYABLE = new Set(['frame', 'center', 'x', 'y', 'size', 'opacity', 'volume', 'reveal', 'scale', 'blur', 'backgroundBlur', 'cornerRadius', 'fontSize', 'rotation', 'rotateX', 'rotateY', 'perspective', 'fill', 'textColor', 'crop', 'tintAmount', ...ADJUST])
 
 /** A crop in the picture's own pixels, as it is kept. */
 function inFractions(l: Layer, { cropPixels: v, ...props }: any) {
