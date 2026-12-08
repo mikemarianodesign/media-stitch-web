@@ -15,7 +15,7 @@
 
 [![An animated tour of Media Stitch Web: describe a post and an agent builds it, then background removal, recoloring, green screen, filters, fonts, sizes and the editor](docs/showcase.webp)](docs/showcase.mp4)
 
-<p align="center"><i>An AI agent made this video with Media Stitch Web. <a href="docs/showcase.mp4">Watch it with sound</a>, or <a href="#take-the-video-apart">take it apart</a>: it comes with the app.</i></p>
+<p align="center"><i>An AI agent made this video with Media Stitch Web. <a href="docs/showcase.mp4">Watch it with sound</a>, or <a href="#take-them-apart">take it apart</a>: it comes with the app.</i></p>
 
 - **Your agent does the work.** It makes layers, animates them, looks at the result and fixes what's wrong.
 - **You can step in any time.** It's a real editor with layers, a timeline and keyframes. You and the agent work on the same file, and everything can be undone.
@@ -95,6 +95,12 @@
     <td valign="top"><b>A game launch reel</b><br>Vertical, 24 seconds, from the game's own art and screen recordings. The first 10 are shown.</td>
     <td valign="top"><b>A coffee shop post</b><br>Square, 6 seconds, with no pictures at all. Everything is drawn from shapes and text.</td>
   </tr>
+  <tr>
+    <td colspan="2" align="center"><img src="docs/carousel.webp" alt="Five slides of a coffee shop's late night menu, each with a different view of the same owl"></td>
+  </tr>
+  <tr>
+    <td colspan="2" valign="top"><b>A carousel</b><br>Five slides from two pictures, cropped differently on each. The picture blurs and fades out behind the words. <a href="#take-them-apart">It comes with the app.</a></td>
+  </tr>
 </table>
 
 ## Get started
@@ -128,13 +134,19 @@ It appears in the browser as it's made. When you like it, press **Export** and c
 
 Next time, you only need `npm start`.
 
-### Take the video apart
+### Take them apart
 
-The video at the top of this page comes with the app, as a file called **Media Stitch Web Showcase**. Press Space to play it. To see how a scene was made, click its lock in the layers list, or ask your agent:
+Two files come with the app.
+
+**Media Stitch Web Showcase** is the video at the top of this page. Press Space to play it. To see how a scene was made, click its lock in the layers list, or ask your agent:
 
 > Open the Media Stitch Web Showcase and explain how the green screen scene works.
 
-It's your own copy, so change anything. If you delete it, it won't come back by itself, but the original is in [`examples`](examples).
+**Night Owl Carousel** is the five slides above. Change a title's words and the lines around it move to make room. Or make it yours:
+
+> Duplicate the Night Owl Carousel and turn it into a menu for my bakery.
+
+They're your own copies, so change anything. If you delete one, it won't come back by itself, but the originals are in [`examples`](examples).
 
 <details>
 <summary><b>Using Cursor, VS Code or another agent</b></summary>
@@ -194,7 +206,7 @@ That last one works on any short video you have, even if it was made somewhere e
 
 ## Edit it yourself
 
-![The editor: layers on the left, the board in the middle, properties on the right, and a timeline below](docs/editor.jpg)
+![The editor: layers on the left, slides side by side in the middle with the title selected on every one, properties on the right, and a timeline below](docs/editor.jpg)
 
 | To | Do this |
 |---|---|
