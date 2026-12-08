@@ -45,6 +45,18 @@ A still device on a flat gradient with hard cuts looks unfinished. Build these i
 - Hold a moment with freeze.
 - A label must be true for every frame it is on. Check the first and last frame of each.
 
+## 3D
+
+rotateX tips a layer back, rotateY turns it, about its anchor; perspective is how far off the eye is. A frame tilts with everything in it, so put the parts in a frame and tilt that. Use it on one or two big moments, such as the product's entrance or a reveal, and leave the rest flat.
+
+- A phone or card swings in: rotateY -88, rotateX 18, scale 0.8 to rotateY -26, rotateX 6, scale 1 over 0.65 s, easing overshoot, with perspective 1300. Then let it keep turning slowly, about 12 degrees a second, linear.
+- It rests between 10 and 30 degrees. Past 40, nobody can read what is on it.
+- A flip: the front goes rotateY 0 to 90 over 0.25 s, easing easeIn, and ends on that frame. The back starts there, in the same place, at rotateY -90, and goes to 0 over 0.3 s, easing snap. The back is another layer, so nothing comes out mirrored. A phone can flip into a card, and that into another.
+- A wall: one unclipped frame, bigger than the board, full of posts, screens or cards in columns. rotateX 45, rotation -22, perspective 1900. Let the columns drift, alternately up and down. It takes a radial dark scrim before words go over it. Most tiles are pictures, as more than five or six videos at once stutter.
+- A scene rises: the whole scene's frame from below the board with rotateX 40, to its place with rotateX 0, over 0.5 s, easing snap.
+- Words that matter stay flat and in front. Tilt a word only as a decoration.
+- Edge on, at 90, a thing vanishes for a frame. Make sure something else is in sight.
+
 ## Devices and scene changes
 
 - Nothing is ever quite still: rotation plus or minus 1.4 degrees every 4 s, or a 2 to 4% push-in.
