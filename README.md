@@ -2,7 +2,7 @@
 
 <p align="center"><b>Describe a video. Watch your AI agent build it. Export an MP4.</b></p>
 
-<p align="center">A free, open source editor for reels, ads and animated posts that runs on your own computer.</p>
+<p align="center">A free, open source editor for reels, ads, carousels and animated posts that runs on your own computer.</p>
 
 <p align="center">
   <a href="#features">Features</a> ·
@@ -32,6 +32,7 @@
 
 - Works with Claude Code, Cursor, VS Code or any agent that can use MCP tools
 - The agent makes layers, animates them, and looks at screenshots of its work
+- Shows you three ideas to choose from before it builds
 - A built-in guide to pacing, motion and layout, which you can edit
 - Critiques any finished video: readability, pacing, transitions, empty frames, loudness
 - Makes its own music and sound effects, free to use
@@ -45,21 +46,24 @@
 - Filters: vivid, warm, cool, faded, dramatic and noir
 - Exposure, contrast, saturation, warmth and hue
 - Tint a picture, or recolor a one-color logo
-- Crop, and animate the crop for a slow push-in
+- Crop, move the picture inside its crop, and animate the crop for a slow push-in
 - Trim, split, speed up, slow down or freeze video
 
 **Text**
 
 - All of Google Fonts, about 1,950 families, plus your own font files
 - Reveal it by letter, word or line: fade, rise, blur, pop or typewriter
+- Outlines around the letters
 - Boxes that grow to fit the words
+- Spelling checked as you type, by your browser
 
 **Design**
 
 - Text, rectangles, ellipses, pictures, video and sound
 - Frames that group, clip, or mask with a soft fade
 - Auto layout, for buttons and cards that fit what's in them
-- Gradients, strokes, shadows, blur, background blur (frosted glass), rounded corners and blend modes
+- Gradients, strokes, shadows, blur, rounded corners and blend modes
+- Background blur, for frosted glass or a soft fade behind words
 - Align, snap, lock, hide and reorder layers
 - Copy and paste between boards, files and other apps
 
@@ -74,7 +78,8 @@
 **Boards and export**
 
 - Vertical (9:16), portrait (4:5), square (1:1) and wide (16:9)
-- Several boards side by side in one file
+- Several boards side by side in one file, for a carousel or the same post in several sizes
+- Change layers on many boards at once, such as the size of every title
 - MP4 video at 30 frames a second, with sound
 - PNG or JPEG of any moment
 - Files are plain folders, so they work with Git, iCloud and Dropbox
@@ -195,9 +200,10 @@ That last one works on any short video you have, even if it was made somewhere e
 |---|---|
 | **Add something** | Drop pictures, video or sound on the canvas, or press T for text, R for a rectangle, O for an ellipse |
 | **Move or resize it** | Drag it, or pull a handle: ⇧ keeps its proportions, ⌥ resizes from the middle. Use the round knob to rotate. |
+| **Make a copy** | Hold ⌥ and drag it. Hold ⇧ too to keep the copy in line |
 | **Change the words** | Double-click the text |
 | **Add music or a sound effect** | Press the music note, at the bottom of the canvas |
-| **Crop a picture or video** | Double-click it and pull the handles. Drag the picture, or use the arrows, to move it inside the crop |
+| **Crop a picture or video** | Double-click it and pull the handles. Drag the picture, or use the arrows, to move it inside the crop. Click away when you're done |
 | **Change when it appears** | Drag its bar in the timeline, or the bar's ends |
 | **Cut to the beat** | Select the song and press Find the beat; dragging in the timeline then snaps to it. Hold Command or Control to drag freely |
 | **Group things** | Select them and press ⌘G |
@@ -207,6 +213,7 @@ That last one works on any short video you have, even if it was made somewhere e
 | **Remove a photo's background** | Select the picture, then check **Remove background**. The first time downloads about 400 MB; after that it takes about 10 seconds, uses about 5 GB of memory while it works, and your photo never leaves your computer |
 | **Add a filter, or recolor a logo** | Select the picture, then use **Adjust** or **Tint** |
 | **Make a button that fits its words** | Select a frame with text in it, then press **+** beside **Auto layout** |
+| **Change every title at once** | Give them the same layer name, select one and press ⌥⌘A, then change it. Or ⌘-click the ones you want |
 | **Copy it to another board or file** | ⌘C, go there, ⌘V |
 | **Save a still picture** | Move the playhead, then **Export** > **Picture** |
 | **Animate it** | Turn on **Animate**, move the playhead, then move or change something |
@@ -248,12 +255,12 @@ On Windows and Linux, use Ctrl for ⌘, Alt for ⌥ and Shift for ⇧.
 
 - **Number fields:** drag the icon or letter sideways to change the number. ⇧ goes ten times faster.
 - **Keyframes:** the diamond beside a value adds one. With Animate off, changing something animated moves its whole animation.
-- **Snapping:** hold ⌘ (Ctrl) while dragging to turn it off. Hold ⇧ for straight lines, proportions or 15° steps.
+- **Snapping:** hold ⌘ (Ctrl) while dragging to turn it off. Hold ⇧ for straight lines, proportions or 15° steps. You can press or let go of ⇧ and ⌥ part way through a drag.
 - **Frames:** what's in a frame moves, turns and fades with it. Click picks the frame; double-click goes inside, and ⌘-click goes straight to what's there. Drag something wholly into a frame to put it in, or out to take it out. **Mask** fades the contents wherever the frame's fill is see-through.
 - **Pasting:** pictures and words from other apps paste too.
 - **Boards:** they sit side by side on the canvas. Click one to work on it, and drag a layer from one to another. ⌘-click layers on several boards to change them all at once. Right-click a board's name to copy, duplicate, move or delete it.
 - **Layers:** the front one is first. Drag to reorder, double-click to rename, and ⇧ or ⌘ to pick several. Lock a backdrop so you stop picking it up by accident.
-- **Panels:** drag the line between two to resize them. Double-click it to put it back.
+- **Panels:** drag the line between two to resize them. Double-click it to put it back. The arrow at the right of the timeline collapses it and leaves Play showing.
 
 </details>
 
