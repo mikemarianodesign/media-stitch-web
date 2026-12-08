@@ -247,9 +247,9 @@ On Windows and Linux, use Ctrl for ⌘, Alt for ⌥ and Shift for ⇧.
 - **Number fields:** drag the icon or letter sideways to change the number. ⇧ goes ten times faster.
 - **Keyframes:** the diamond beside a value adds one. With Animate off, changing something animated moves its whole animation.
 - **Snapping:** hold ⌘ (Ctrl) while dragging to turn it off. Hold ⇧ for straight lines, proportions or 15° steps.
-- **Frames:** what's in a frame moves, turns and fades with it. Click picks the frame; double-click goes inside. Drag something wholly into a frame to put it in, or out to take it out. **Mask** fades the contents wherever the frame's fill is see-through.
+- **Frames:** what's in a frame moves, turns and fades with it. Click picks the frame; double-click goes inside, and ⌘-click goes straight to what's there. Drag something wholly into a frame to put it in, or out to take it out. **Mask** fades the contents wherever the frame's fill is see-through.
 - **Pasting:** pictures and words from other apps paste too.
-- **Boards:** they sit side by side on the canvas. Click one to work on it, and drag a layer from one to another. Hold ⇧ and click to pick layers on several boards and change them all at once. Right-click a board's name to copy, duplicate, move or delete it.
+- **Boards:** they sit side by side on the canvas. Click one to work on it, and drag a layer from one to another. ⌘-click layers on several boards to change them all at once. Right-click a board's name to copy, duplicate, move or delete it.
 - **Layers:** the front one is first. Drag to reorder, double-click to rename, and ⇧ or ⌘ to pick several. Lock a backdrop so you stop picking it up by accident.
 - **Panels:** drag the line between two to resize them. Double-click it to put it back.
 

@@ -69,11 +69,11 @@ function deepest(p: Point, skip: Layer[] = [], only?: Layer['type']): Layer | un
   })
 }
 /** A frame is picked as one thing until you have gone into it, which is to say until something in it is selected. */
-function pick(p: Point, add = false): Layer | undefined {
+function pick(p: Point, add = false, deep = false): Layer | undefined {
   const b = board(), hit = deepest(p)
   if (!b || !hit) return
-  // Adding to things that are inside frames on other boards, it is the one inside that is meant.
-  if (add && !selected().length && chosen().length && chosen().every(l => l.parent)) return hit
+  // ⌘ goes straight to what is inside. So does ⇧, unless it is whole things that are being picked.
+  if (deep || (add && !selected().length && chosen().every(l => l.parent))) return hit
   const entered = new Set(selected().flatMap(l => ancestors(b, l)))
   return [hit, ...ancestors(b, hit)].findLast(l => !entered.has(l)) ?? hit
 }
@@ -104,14 +104,18 @@ export function startEditing(pause: () => void, focus: (board: string, keep?: st
     } else if (handle && only) drag = { ...base, move: resizing(only, handle.split(',').map(Number) as Handle) }
     else if (target.hasAttribute('data-rotate') && only) drag = { ...base, move: rotating(only, p) }
     else {
-      const hit = pick(p, add)
+      const hit = pick(p, add, e.metaKey || e.ctrlKey)
       const inside = selected().some(l => !l.locked && hits(seen(l), p))
       let click: (() => void) | undefined
       if (!hit && !inside) { if (!add) select([]) ; return }
       // A press inside the selection may be the start of moving it, even under something else;
       // only a click that goes nowhere picks what is on top.
       if (inside && !add) click = () => hit && select([hit.id])
-      else if (hit) select([hit.id], add)
+      else if (hit) {
+        // A frame and something in it are not picked together: the frame gives way.
+        if (add) for (const f of ancestors(board()!, hit)) app.selection.delete(f.id)
+        select([hit.id], add)
+      }
       drag = { ...base, click, move: moving(), drop: dropping(), carry: movable(), size: selected()[0] && now(selected()[0]!).size }
     }
     stage.setPointerCapture(e.pointerId)
