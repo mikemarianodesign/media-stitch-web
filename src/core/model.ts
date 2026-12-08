@@ -38,6 +38,8 @@ export interface Animatable {
   scale: number
   opacity: number
   blur: number
+  /** Shapes and frames: blurs what is behind, as far as the fill lets it show. */
+  backgroundBlur: number
   cornerRadius: number
   fontSize: number
   reveal: number
@@ -147,7 +149,7 @@ export function newLayer(type: LayerType, board: Board): Layer {
     clip: true, mask: false, layout: null, fillWidth: false, fillHeight: false,
     center: [board.width / 2, board.height / 2],
     size: type === 'text' ? [board.width * 0.8, 200] : type === 'frame' ? [600, 400] : [300, 300],
-    rotation: 0, scale: 1, opacity: 1, blur: 0, cornerRadius: 0, anchor: [0.5, 0.5],
+    rotation: 0, scale: 1, opacity: 1, blur: 0, backgroundBlur: 0, cornerRadius: 0, anchor: [0.5, 0.5],
     blend: 'normal', fill: type === 'frame' ? '#FFFFFF00' : '#2A9D8F', stroke: null, shadow: null,
     text: 'Text', fit: 'box', font: 'Inter', weight: 700, fontSize: 80, textColor: '#000000',
     align: 'center', lineHeight: 1.1, letterSpacing: 0,

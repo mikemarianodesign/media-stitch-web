@@ -67,6 +67,7 @@ export function resolve(l: Layer, t: number): Layer {
   for (const p of animated(l)) out[p] = valueAt(l, p, t)
   out.opacity = Math.min(Math.max(out.opacity, 0), 1)
   out.blur = Math.max(out.blur, 0)
+  out.backgroundBlur = Math.max(out.backgroundBlur, 0)
   return out
 }
 

@@ -51,6 +51,9 @@ export class Renderer {
     canvas.clipRect(bounds, this.ck.ClipOp.Intersect, false)
     if (at) canvas.drawRect(bounds, this.paint(s, '#000000', 1, 1, 0, 0))
     canvas.drawRect(bounds, this.paint(s, board.background, board.width, board.height, 0, 0))
+    // On a canvas showing several boards, a layer of its own, so only this board is seen through frosted glass.
+    const apart = over && board.layers.some(l => l.backgroundBlur || l.keys.some(k => k.values.backgroundBlur))
+    if (apart) { canvas.saveLayer(undefined, bounds); canvas.drawRect(bounds, this.paint(s, '#000000', 1, 1, 0, 0)); canvas.drawRect(bounds, this.paint(s, board.background, board.width, board.height, 0, 0)) }
     const all = scene(board, t, this.textSize), kids = childIndex(board.layers)
     const inside = (id: string | null) => { for (const raw of kids.get(id) ?? []) {
       if (raw.type === 'audio' || !isVisible(raw, board, t)) continue
@@ -60,6 +63,7 @@ export class Renderer {
       this.drawLayer(s, surface, canvas, l, assets, () => inside(l.id))
     } }
     inside(null)
+    if (apart) canvas.restore()
     canvas.restore()
     surface.flush()
     s.free()
@@ -77,6 +81,17 @@ export class Renderer {
     canvas.rotate(l.rotation, 0, 0)
     canvas.scale(l.scale, l.scale)
     canvas.translate(-px, -py)
+
+    if (l.backgroundBlur > 0.05 && (l.type === 'rectangle' || l.type === 'ellipse' || (l.type === 'frame' && !l.mask))) {
+      const box = ck.XYWHRect(-w / 2, -h / 2, w, h), r = Math.min(l.cornerRadius, w / 2, h / 2), p = s.keep(new ck.Paint())
+      canvas.save()
+      canvas.clipRRect(l.type === 'ellipse' ? ck.RRectXY(box, w / 2, h / 2) : ck.RRectXY(box, r, r), ck.ClipOp.Intersect, true)
+      // Faded with the layer.
+      p.setAlphaf(l.opacity)
+      canvas.saveLayer(p, null, s.keep(ck.ImageFilter.MakeBlur(l.backgroundBlur, l.backgroundBlur, ck.TileMode.Mirror, null)), undefined, ck.TileMode.Mirror)
+      canvas.restore()
+      canvas.restore()
+    }
 
     // Opacity, blend, blur and shadow act on the finished layer as one picture.
     const group = l.opacity < 0.999 || l.blend !== 'normal' || l.blur > 0.05 || l.shadow

@@ -59,7 +59,7 @@
 - Text, rectangles, ellipses, pictures, video and sound
 - Frames that group, clip, or mask with a soft fade
 - Auto layout, for buttons and cards that fit what's in them
-- Gradients, strokes, shadows, blur, rounded corners and blend modes
+- Gradients, strokes, shadows, blur, background blur (frosted glass), rounded corners and blend modes
 - Align, snap, lock, hide and reorder layers
 - Copy and paste between boards, files and other apps
 
@@ -233,7 +233,7 @@ That last one works on any short video you have, even if it was made somewhere e
 | ⌥-drag | Drag out a copy; with ⇧ too, in a straight line |
 | ⌘D, Delete | Duplicate, delete |
 | ⌘] and ⌘[ | Forward, backward |
-| ⌘\, ⇧⌘\ | Hide or show the layers, the timeline |
+| ⌘\, ⇧⌘\ | Hide or show the layers; collapse or expand the timeline |
 | ⌘Z, ⇧⌘Z | Undo, redo |
 | ⌘O | All files |
 | ⌘, | Settings |

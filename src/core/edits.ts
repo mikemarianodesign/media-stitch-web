@@ -576,7 +576,7 @@ function keyValues(l: Layer, props: any, t: number): Partial<Animatable> {
       case 'volume': out[k] = clamp(num(v, k), 0, 10); break
       case 'opacity': case 'reveal': case 'tintAmount': out[k] = clamp(num(v, k), 0, 1); break
       case 'scale': out[k] = clamp(num(v, k), 0, 20); break
-      case 'blur': case 'cornerRadius': out[k] = Math.max(num(v, k), 0); break
+      case 'blur': case 'backgroundBlur': case 'cornerRadius': out[k] = Math.max(num(v, k), 0); break
       case 'fontSize': out[k] = clamp(num(v, k), 4, 800); break
       case 'crop': {
         if (v === null) { out[k] = [0, 0, 1, 1]; break }
@@ -597,7 +597,7 @@ function keyValues(l: Layer, props: any, t: number): Partial<Animatable> {
   return out
 }
 
-export const KEYABLE = new Set(['frame', 'center', 'x', 'y', 'size', 'opacity', 'volume', 'reveal', 'scale', 'blur', 'cornerRadius', 'fontSize', 'rotation', 'fill', 'textColor', 'crop', 'tintAmount', ...ADJUST])
+export const KEYABLE = new Set(['frame', 'center', 'x', 'y', 'size', 'opacity', 'volume', 'reveal', 'scale', 'blur', 'backgroundBlur', 'cornerRadius', 'fontSize', 'rotation', 'fill', 'textColor', 'crop', 'tintAmount', ...ADJUST])
 
 /** A crop in the picture's own pixels, as it is kept. */
 function inFractions(l: Layer, { cropPixels: v, ...props }: any) {

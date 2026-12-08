@@ -363,6 +363,13 @@ function layerPanel(chosen: Layer[]): HTMLElement[] {
     pair(pct('opacity', 'Opacity', 'opacity'), num('blur_circular', 'Blur', 'blur', { min: 0 })),
     pair(box('contrast', 'Blend mode', choice([...BLENDS], () => first().blend, v => set({ blend: v }))), boxy ? num('rounded_corner', 'Corner radius', 'cornerRadius', { min: 0 }) : null)]))
   if (one && (l.type === 'rectangle' || l.type === 'ellipse' || l.type === 'frame')) out.push(section('Fill', fillFields(() => cur().fill, f => edits({ fill: f })), diamond('fill')))
+  if (one && (l.type === 'rectangle' || l.type === 'ellipse' || l.type === 'frame')) out.push(section('Background blur', [pair(
+    box('blur_linear', 'Blur what is behind it', number(() => cur().backgroundBlur, v => {
+      // Behind a solid fill there is nothing to be seen, so the first time it is made see-through.
+      const f = cur().fill, solid = !cur().backgroundBlur && !app.recording && typeof f === 'string' && /^#([0-9a-f]{6}|[0-9a-f]{3})$/i.test(f)
+      const six = solid ? f.length === 4 ? '#' + [...f.slice(1)].map(c => c + c).join('') : f : ''
+      set({ backgroundBlur: v, ...(solid && v ? { fill: six + '66' } : {}) })
+    }, { min: 0 }), diamond('backgroundBlur')), null)]))
   if (one && visual) out.push(section(text ? 'Outline' : 'Stroke', l.stroke ? [
     colour(() => first().stroke?.color ?? '#000000', v => edits({ stroke: { ...first().stroke, color: v } })),
     pair(box('line_weight', text ? 'Outline width' : 'Stroke width', number(() => first().stroke?.width ?? 0, v => set({ stroke: { ...first().stroke, width: v } }), { min: 0 })))] : [],
