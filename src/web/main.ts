@@ -484,11 +484,10 @@ $('loop').onclick = () => setLoop(!loop)
 setLoop(loop)
 const showTimeline = (on: boolean) => {
   document.body.classList.toggle('notimeline', !on)
-  setIcon($('lower'), on ? 'bottom_panel_close' : 'bottom_panel_open')
-  $('lower').title = $('lower').ariaLabel = `${on ? 'Hide' : 'Show'} timeline (⇧⌘\\)`
+  setIcon($('lower'), on ? 'keyboard_arrow_down' : 'keyboard_arrow_up')
+  $('lower').title = $('lower').ariaLabel = `${on ? 'Collapse' : 'Expand'} timeline (⇧⌘\\)`
   localStorage.setItem('timeline', on ? 'on' : 'off')
-  // Out of sight, Animate would go on making keyframes nobody asked for.
-  if (!on && app.recording) { app.recording = false; changed() }
+  if (!on) $('timeline').scrollTop = 0
 }
 const toggleTimeline = () => showTimeline(document.body.classList.contains('notimeline'))
 $('lower').onclick = toggleTimeline
