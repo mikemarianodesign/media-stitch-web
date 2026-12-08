@@ -482,6 +482,17 @@ $('start').onclick = () => { pause(); seek(0) }
 $('play').onclick = () => (app.playing ? pause() : play())
 $('loop').onclick = () => setLoop(!loop)
 setLoop(loop)
+const showTimeline = (on: boolean) => {
+  document.body.classList.toggle('notimeline', !on)
+  setIcon($('lower'), on ? 'bottom_panel_close' : 'bottom_panel_open')
+  $('lower').title = $('lower').ariaLabel = `${on ? 'Hide' : 'Show'} timeline (⇧⌘\\)`
+  localStorage.setItem('timeline', on ? 'on' : 'off')
+  // Out of sight, Animate would go on making keyframes nobody asked for.
+  if (!on && app.recording) { app.recording = false; changed() }
+}
+const toggleTimeline = () => showTimeline(document.body.classList.contains('notimeline'))
+$('lower').onclick = toggleTimeline
+showTimeline(localStorage.getItem('timeline') !== 'off')
 $('record').onclick = () => { app.recording = !app.recording; changed() }
 $('undo').onclick = () => post('/api/undo')
 $('redo').onclick = () => post('/api/redo')
@@ -527,7 +538,7 @@ addEventListener('keydown', e => {
   if (mod && key === 'a') return run(() => select((board()?.layers ?? []).filter(l => !l.locked && l.parent === (selected()[0]?.parent ?? null)).map(l => l.id)))
   if (mod && (key === ']' || key === '[')) return run(() => { commit(chosen().map(l => ({ op: 'order', layer: l.id, to: key === ']' ? 'forward' : 'backward' }))) })
   if (mod && key === 'g') return run(() => e.shiftKey ? actions.ungroup() : actions.group())
-  if (mod && key === '\\') return run(toggleLayers)
+  if (mod && (key === '\\' || key === '|')) return run(e.shiftKey ? toggleTimeline : toggleLayers)
   if (mod) return
   if (e.code === 'Space') return spaceDown(e)
   if (key === 'delete' || key === 'backspace') return run(actions.remove)

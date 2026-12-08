@@ -233,7 +233,7 @@ That last one works on any short video you have, even if it was made somewhere e
 | ⌥-drag | Drag out a copy; with ⇧ too, in a straight line |
 | ⌘D, Delete | Duplicate, delete |
 | ⌘] and ⌘[ | Forward, backward |
-| ⌘\ | Hide or show the layers |
+| ⌘\, ⇧⌘\ | Hide or show the layers, the timeline |
 | ⌘Z, ⇧⌘Z | Undo, redo |
 | ⌘O | All files |
 | ⌘, | Settings |
