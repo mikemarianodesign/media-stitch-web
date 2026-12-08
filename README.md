@@ -13,7 +13,7 @@
   <a href="#questions">Questions</a>
 </p>
 
-[![An animated tour of Media Stitch Web: describe a post and an agent builds it, then background removal, recoloring, green screen, filters, fonts, sizes and the editor](docs/showcase.webp)](docs/showcase.mp4)
+[![An animated tour of Media Stitch Web: describe a post, pick an idea and an agent builds it, then background removal, recoloring, green screen, blur, filters, fonts, music, sizes, carousels and the editor](docs/showcase.webp)](docs/showcase.mp4)
 
 <p align="center"><i>An AI agent made this video with Media Stitch Web. <a href="docs/showcase.mp4">Watch it with sound</a>, or <a href="#take-them-apart">take it apart</a>: it comes with the app.</i></p>
 
