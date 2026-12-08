@@ -80,7 +80,7 @@ function pick(p: Point, add = false, deep = false): Layer | undefined {
 
 /** The keys held during a drag. */
 type Held = Pick<PointerEvent, 'shiftKey' | 'altKey' | 'metaKey' | 'ctrlKey'>
-interface Drag { move(p: Point, e: Held): any[]; at?: Point; click?(): void; drop?(p: Point): any[]; carry?: Layer[]; size?: Point; to?: string; from: Point; x: number; y: number; travelled: boolean; edits: any[] }
+interface Drag { move(p: Point, e: Held): any[]; at?: Point; leave?: any[]; click?(): void; drop?(p: Point): any[]; carry?: Layer[]; size?: Point; to?: string; from: Point; x: number; y: number; travelled: boolean; edits: any[] }
 let drag: Drag | null = null
 
 export function startEditing(pause: () => void, focus: (board: string, keep?: string[]) => void) {
@@ -94,7 +94,8 @@ export function startEditing(pause: () => void, focus: (board: string, keep?: st
     // A press on another board is a press on that board, so it can pick up what is there.
     const sliding = app.cropping && selected()[0] && hits(whole(seen(selected()[0]!)), point(e))
     const over = sliding || target.hasAttribute('data-handle') || target.hasAttribute('data-rotate') ? null : boardAt(point(e))
-    const add = e.shiftKey || e.metaKey || e.ctrlKey
+    // With ⌥ it is a copy being dragged, and ⇧ then only keeps it straight.
+    const add = !e.altKey && (e.shiftKey || e.metaKey || e.ctrlKey)
     // With ⇧ or ⌘ what is picked on the other boards stays picked.
     if (over) focus(over.b.id, add ? [...app.selection] : [])
     const p = point(e)
@@ -115,6 +116,8 @@ export function startEditing(pause: () => void, focus: (board: string, keep?: st
       // A press inside the selection may be the start of moving it, even under something else;
       // only a click that goes nowhere picks what is on top.
       if (inside && !add) click = () => hit && select([hit.id])
+      // Let go of only on a click, so a drag can start with ⇧ held.
+      else if (hit && app.selection.has(hit.id)) click = () => select([hit.id], true)
       else if (hit) {
         // A frame and something in it are not picked together: the frame gives way.
         if (add) for (const f of ancestors(board()!, hit)) app.selection.delete(f.id)
@@ -133,8 +136,15 @@ export function startEditing(pause: () => void, focus: (board: string, keep?: st
   })
   const step = (d: Drag, p: Point, e: Held) => {
     d.at = p
+    // ⌥ leaves a copy behind. It is put somewhere, not animated there.
+    const copying = e.altKey && !!d.carry?.length, recording = app.recording
+    if (copying) app.recording = false
     d.edits = d.move(p, e)
+    app.recording = recording
     crossing(d, p)
+    d.leave = copying ? d.carry!.map(l => ({ op: 'duplicate', layer: l.id, leave: true })) : []
+    d.edits.unshift(...d.leave)
+    stage.style.cursor = copying ? 'copy' : ''
     preview(d.edits)
   }
   // ⇧ or ⌥ pressed or let go part way counts at once, without waiting for the pointer to move.
@@ -146,11 +156,12 @@ export function startEditing(pause: () => void, focus: (board: string, keep?: st
   const end = (keep: boolean, p?: Point) => {
     const d = drag
     drag = null
+    stage.style.cursor = ''
     app.guides = { x: null, y: null }
     if (!d) return
     if (d.travelled && keep) {
       const more = p && !d.to ? d.drop?.(p) : null
-      commit(more?.length ? more : d.edits)
+      commit(more?.length ? [...d.leave ?? [], ...more] : d.edits)
       if (d.to) { focus(d.to, d.carry!.map(l => l.id)); toast(`Moved to ${board()!.name}`) }
     }
     else { drop(); if (keep) d.click?.() }

@@ -70,7 +70,7 @@ export async function commit(edits: any[]): Promise<string[]> {
   if (!edits.length) { recompute(); return [] }
   // Things that make new ids are the server's to make; everything else shows at once, and stops
   // being added here in the same moment the server's copy arrives with it.
-  const entry = { tag: crypto.randomUUID(), edits: edits.filter(e => !['add', 'duplicate', 'split', 'freeze', 'addBoard', 'duplicateBoard', 'frame'].includes(e.op)) }
+  const entry = { tag: crypto.randomUUID(), edits: edits.filter(e => e.leave || !['add', 'duplicate', 'split', 'freeze', 'addBoard', 'duplicateBoard', 'frame'].includes(e.op)) }
   sent.push(entry)
   recompute()
   try {

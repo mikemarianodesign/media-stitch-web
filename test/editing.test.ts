@@ -179,3 +179,10 @@ test('a crop resizes in proportion and from the middle, and stays on the picture
     for (const i of [0, 1]) assert.ok(r.crop[i]! >= -1e-9 && r.crop[i]! + r.crop[i + 2]! <= 1 + 1e-9, String(r.crop))
   }
 })
+
+test('a copy left behind stays put, underneath, and the first keeps its id', () => {
+  const r = cut({ op: 'duplicate', layer: 'v', leave: true }, { op: 'set', layer: 'v', props: { center: [1, 2] } })
+  assert.deepEqual([r.ls.length, r.ls[0]!.name, r.ls[1]!.id, r.ls[1]!.name], [2, 'v', 'v', 'v copy'])
+  near(r.ls[0]!.center, clip().boards[0]!.layers[0]!.center)
+  near(r.ls[1]!.center, [1, 2])
+})

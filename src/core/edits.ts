@@ -214,6 +214,13 @@ function perform(doc: Doc, e: any, file?: Imported | string): { message: string;
     case 'duplicate': {
       const { b, l } = layer(doc, e)
       const all = copies(subtree(b, l)), copy = all[0]!
+      if (e.leave) {
+        // The copy stays in its place, underneath, and the first is the one carried off.
+        copy.name = l.name
+        l.name = `${l.name} copy`
+        b.layers.splice(b.layers.indexOf(l), 0, ...all)
+        return { message: copy.id, id: copy.id }
+      }
       if (e.to !== undefined) {
         const to = board(doc, e.to)
         if (to !== b) { reparent(b, copy, null, 0); paste(to, all); return { message: `${copy.id} on ${to.name}`, id: copy.id } }

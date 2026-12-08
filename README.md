@@ -230,6 +230,7 @@ That last one works on any short video you have, even if it was made somewhere e
 | ⌥⌘V | Give the selected layers the animation of the one you copied |
 | ⌥⌘A | Select the layers with the same name on every board |
 | ⌘G, ⇧⌘G | Group in a frame, ungroup |
+| ⌥-drag | Drag out a copy; with ⇧ too, in a straight line |
 | ⌘D, Delete | Duplicate, delete |
 | ⌘] and ⌘[ | Forward, backward |
 | ⌘\ | Hide or show the layers |
