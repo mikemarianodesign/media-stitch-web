@@ -1,7 +1,7 @@
 // The panel on the right: properties of what is selected, or of the board.
 
 import { animated, quantize } from '../core/keyframes.ts'
-import { ADJUST, BLENDS, FILTERS, GREEN, LAYOUT, TINTS, PRESETS, layerEnd, type Layout, type Fill, type Gradient, type Layer, type Prop } from '../core/model.ts'
+import { ADJUST, BLENDS, FILTERS, GREEN, LAYOUT, SLICE, TINTS, PRESETS, layerEnd, type Layout, type Fill, type Gradient, type Layer, type Prop } from '../core/model.ts'
 import { bounds } from '../core/geometry.ts'
 import { nearest } from '../core/google.ts'
 import { chooseFont, have, weightsOf } from './fonts.ts'
@@ -26,7 +26,7 @@ export function inspector() {
   const l = ls[0]
   const kind = (f: Fill) => typeof f === 'string' ? 'solid' : `${f.kind}${f.colors.length}`
   const key = app.key && l?.keys.find(k => Math.abs(k.time - app.key!.time) < 0.01)
-  const next = JSON.stringify([b.id, ls.map(l => l.id), l && ls.length === 1 && alike(l).length > 1, l && [l.type, kind(now(l).fill), !!l.stroke, !!l.shadow, !!l.greenScreen, !!l.tint, l.revealStyle, l.freezeAt !== null, animated(l), l.layout && [l.layout.flow, l.layout.hug], parentOf(l)?.layout?.hug], l ? 0 : [kind(b.background), !!b.beat], key && [app.key, Object.keys(key.values)], doc()?.boards.length])
+  const next = JSON.stringify([b.id, ls.map(l => l.id), l && ls.length === 1 && alike(l).length > 1, l && [l.type, kind(now(l).fill), !!l.stroke, !!l.shadow, !!l.greenScreen, !!l.tint, !!l.slice, l.revealStyle, l.freezeAt !== null, animated(l), l.layout && [l.layout.flow, l.layout.hug], parentOf(l)?.layout?.hug], l ? 0 : [kind(b.background), !!b.beat], key && [app.key, Object.keys(key.values)], doc()?.boards.length])
   if (next === shape) { for (const r of refreshers) r(); return }
   shape = next
   refreshers = []
@@ -314,8 +314,9 @@ function layerPanel(chosen: Layer[]): HTMLElement[] {
     const b = iconButton('crop', 'Crop (C, or double-click the picture)', () => actions.crop())
     refreshers.push(() => { b.ariaPressed = String(!!app.cropping) })
     out.push(section(l.type === 'video' ? 'Video' : 'Picture', [
-      field('Sizing', choice(['fill', 'fit'], () => first().sizing, v => set({ sizing: v }))),
-      l.type === 'image' ? cutoutField() : null, ...(media ? sound() : [])], diamond('crop'), iconButton('restart_alt', 'Reset the crop', () => set({ crop: null })), b))
+      field('Sizing', choice(l.type === 'image' ? ['fill', 'fit', 'slice'] : ['fill', 'fit'], () => first().slice ? 'slice' : first().sizing, v => set(v === 'slice' ? { slice: {} } : { sizing: v, ...(first().slice ? { slice: null } : {}) }))),
+      ...(l.slice ? slicing() : []),
+      l.type === 'image' ? cutoutField() : null, ...(media ? sound() : [])], ...(l.slice ? [] : [diamond('crop'), iconButton('restart_alt', 'Reset the crop', () => set({ crop: null })), b])))
   }
   if (picture) {
     const looks = choice(Object.keys(FILTERS), () => Object.entries(FILTERS).find(([, f]) => ADJUST.every(p => Math.abs(f[p] - cur()[p]) < 0.005))?.[0] ?? 'custom', v => { if (FILTERS[v]) set(FILTERS[v]) }, s => s === 'none' ? 'No filter' : cap(s))
@@ -338,6 +339,14 @@ function layerPanel(chosen: Layer[]): HTMLElement[] {
     out.push(section('Tint', l.tint ? [colour(() => first().tint?.color ?? '#000000', v => edits({ tint: { color: v } })),
       pair(box('contrast', 'How the color goes on', choice([...TINTS], () => first().tint?.mode ?? 'color', v => set({ tint: { mode: v } }))), pct('format_color_fill', 'Amount', 'tintAmount'))] : [],
     l.tint ? minus('Remove the tint', () => set({ tint: null })) : plus('Recolor it', () => set({ tint: {} }))))
+  }
+  /** Where the picture is cut in nine, in its own pixels. */
+  function slicing(): HTMLElement[] {
+    const s = () => first().slice ?? SLICE, side = (i: 0 | 1) => first().mediaSize[i] || 100
+    const cut = (p: 'left' | 'right' | 'top' | 'bottom', other: typeof p, i: 0 | 1) => box(p[0]!.toUpperCase(), `${cap(p)} edge, in the picture's pixels`,
+      number(() => s()[p] * side(i), v => set({ slice: { [p]: Math.min(v / side(i), Math.max(0.998 - s()[other], 0)) } }), { min: 0 }))
+    return [pair(cut('left', 'right', 0), cut('right', 'left', 0)), pair(cut('top', 'bottom', 1), cut('bottom', 'top', 1)),
+      pair(box('rounded_corner', 'Size of the corners (%)', number(() => s().cornerScale * 100, v => set({ slice: { cornerScale: v / 100 } }), { min: 5, max: 800 })), box('fit_width', 'What the middle does with the room', choice(['stretch', 'tile'], () => s().center, v => set({ slice: { center: v } }))))]
   }
   /** Put back and taken out again at once, since the cut-out is kept. */
   function cutoutField() {

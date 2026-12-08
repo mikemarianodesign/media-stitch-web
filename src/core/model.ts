@@ -15,6 +15,10 @@ export const LAYOUT: Layout = { flow: 'row', gap: 20, padding: [40, 24], align: 
 /** Takes a colour out of a picture. `reach` is how far from it still counts, `soft` the edge, `spill` how much of its cast to take off what is left. */
 export interface GreenScreen { color: string; reach: number; soft: number; spill: number }
 export const GREEN: GreenScreen = { color: '#00B140', reach: 0.6, soft: 0.3, spill: 0.7 }
+/** Nine-slice: the corners keep their size and the rest takes up the room. How far in each cut is, as a fraction of the picture;
+ *  at a cornerScale of 1, a pixel of a corner is a point on the board. */
+export interface Slice { left: number; top: number; right: number; bottom: number; cornerScale: number; center: 'stretch' | 'tile' }
+export const SLICE: Slice = { left: 0.25, top: 0.25, right: 0.25, bottom: 0.25, cornerScale: 1, center: 'stretch' }
 export const TINTS = ['flat', 'color', 'multiply', 'screen', 'overlay'] as const
 export interface Tint { color: string; mode: (typeof TINTS)[number] }
 /** A look is only where the dials are, so it can be changed from there. */
@@ -94,6 +98,8 @@ export interface Layer extends Animatable {
   // media
   media: string | null
   sizing: 'fill' | 'fit'
+  /** Pictures: stretched in nine parts to the box, instead of filling it or fitting in it. */
+  slice: Slice | null
   /** The same picture with its background gone, kept beside the one it was made from. */
   cutout: string | null
   cutoutOn: boolean
@@ -154,7 +160,7 @@ export function newLayer(type: LayerType, board: Board): Layer {
     text: 'Text', fit: 'box', font: 'Inter', weight: 700, fontSize: 80, textColor: '#000000',
     align: 'center', lineHeight: 1.1, letterSpacing: 0,
     reveal: 1, revealStyle: null, revealUnit: 'word',
-    media: null, sizing: 'fill', mediaDuration: 0, mediaSize: [0, 0], freezeAt: null, crop: [0, 0, 1, 1], trimStart: 0, speed: 1, muted: false, volume: 1,
+    media: null, sizing: 'fill', slice: null, mediaDuration: 0, mediaSize: [0, 0], freezeAt: null, crop: [0, 0, 1, 1], trimStart: 0, speed: 1, muted: false, volume: 1,
     cutout: null, cutoutOn: false, greenScreen: null, tint: null, ...FILTERS.none!, tintAmount: 1,
     start: 0, end: null, keys: [],
   }

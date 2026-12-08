@@ -1,7 +1,7 @@
 // Where a layer is on the board, for picking and dragging. The same arithmetic as the renderer's
 // transform: scale and rotation turn about the anchor.
 
-import type { Layer } from './model.ts'
+import type { Layer, Slice } from './model.ts'
 
 export type Point = [number, number]
 export type Handle = [-1 | 0 | 1, -1 | 0 | 1]
@@ -67,6 +67,26 @@ export function visibleCrop(l: Pick<Layer, 'crop' | 'sizing' | 'mediaSize' | 'si
   if (have > want) { const n = w * want / have; return [x + (w - n) / 2, y, n, h] }
   const n = h * have / want
   return [x, y + (h - n) / 2, w, n]
+}
+
+/** A picture cut in nine, as pieces: each a part of the picture in its pixels, and where in the box it goes, both [x, y, width, height].
+ *  `from` is the part of the picture used, and `unit` how many points one of its pixels is. */
+export function sliced(s: Slice, from: Crop, [w, h]: Point, unit = 1): { from: Crop; to: Crop }[] {
+  const [x, y, pw, ph] = from, l = s.left * pw, r = s.right * pw, t = s.top * ph, b = s.bottom * ph
+  // In a box too small for its corners they shrink together, and never overlap.
+  const k = Math.min(s.cornerScale * unit, l + r > 0 ? w / (l + r) : Infinity, t + b > 0 ? h / (t + b) : Infinity)
+  type Run = [from: number, size: number, to: number, room: number]
+  const along = (at: number, size: number, a: number, z: number, room: number): Run[] => {
+    const mid = size - a - z, space = room - (a + z) * k, out: Run[] = [[at, a, 0, a * k]]
+    const step = s.center === 'tile' ? mid * k : space, n = step > 0 ? space / step : 0
+    // Past this they are too small to see.
+    if (n <= 1 || n > 200) out.push([at + a, s.center === 'tile' && n <= 1 ? mid * n : mid, a * k, space])
+    else for (let i = 0; i < n - 1e-6; i++) { const part = Math.min(n - i, 1); out.push([at + a, mid * part, a * k + i * step, step * part]) }
+    out.push([at + size - z, z, room - z * k, z * k])
+    return out.filter(p => p[1] > 1e-6 && p[3] > 1e-6)
+  }
+  const down = along(y, ph, t, b, h)
+  return along(x, pw, l, r, w).flatMap(a => down.map(d => ({ from: [a[0], d[0], a[1], d[1]] as Crop, to: [a[2], d[2], a[3], d[3]] as Crop })))
 }
 
 /** The whole picture, where it would be if none of it were cut off. */

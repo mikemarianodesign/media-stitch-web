@@ -310,7 +310,7 @@ function tools() {
   const l = selected(), b = board()!, inside = l.filter(l => b && app.time > l.start && app.time < layerEnd(l, b))
   const set = (id: string, on: boolean) => { $<HTMLButtonElement>(id).disabled = !on }
   set('group', l.some(l => l.type !== 'audio'))
-  set('crop', l.length === 1 && !l[0]!.locked && ['image', 'video'].includes(l[0]!.type))
+  set('crop', l.length === 1 && !l[0]!.locked && !l[0]!.slice && ['image', 'video'].includes(l[0]!.type))
   set('split', inside.length > 0)
   set('freeze', inside.some(l => l.type === 'video'))
   $('crop').ariaPressed = String(!!app.cropping)

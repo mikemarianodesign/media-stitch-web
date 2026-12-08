@@ -2,7 +2,7 @@
 // cannot disagree. If a board must be drawn some new way, add to this; never fork it.
 
 import type { Canvas, CanvasKit, Image, Paint, Paragraph, RuntimeEffect, Surface, TypefaceFontProvider } from 'canvaskit-wasm'
-import { uncropped } from '../core/geometry.ts'
+import { sliced, uncropped } from '../core/geometry.ts'
 import { scene } from '../core/frames.ts'
 import { rgba } from '../core/keyframes.ts'
 import { colorEffect, colorUniforms, recoloured } from './color.ts'
@@ -156,7 +156,15 @@ export class Renderer {
           const k = l.sizing === 'fit' ? Math.min(w / iw, h / ih) : Math.max(w / iw, h / ih)
           const p = s.keep(new ck.Paint())
           const dest = ck.XYWHRect(-iw * k / 2, -ih * k / 2, iw * k, ih * k), mips = src ? ck.MipmapMode.None : ck.MipmapMode.Linear
-          if (recoloured(l)) {
+          if (l.slice && l.type === 'image') {
+            // One mesh, so there are no seams between the pieces when it is turned or scaled.
+            const pieces = sliced(l.slice, [W * cx, H * cy, iw, ih], [w, h], l.mediaSize[0] ? l.mediaSize[0] / W : 1)
+            const corners = ([x, y, w, h]: number[], dx = 0, dy = 0) => [x! + dx, y! + dy, x! + w! + dx, y! + dy, x! + w! + dx, y! + h! + dy, x! + dx, y! + dy, x! + w! + dx, y! + h! + dy, x! + dx, y! + h! + dy]
+            const mesh = s.keep(ck.MakeVertices(ck.VertexMode.Triangles, pieces.flatMap(q => corners(q.to, -w / 2, -h / 2)), pieces.flatMap(q => corners(q.from))))
+            const shader = s.keep(img.makeShaderOptions(ck.TileMode.Clamp, ck.TileMode.Clamp, ck.FilterMode.Linear, mips))
+            p.setShader(recoloured(l) ? s.keep(this.recolour.makeShaderWithChildren(colorUniforms(l), [shader])) : shader)
+            canvas.drawVertices(mesh, ck.BlendMode.Dst, p)
+          } else if (recoloured(l)) {
             const m = ck.Matrix.multiply(ck.Matrix.translated(-iw * k / 2 - W * cx * k, -ih * k / 2 - H * cy * k), ck.Matrix.scaled(k, k))
             const shader = s.keep(img.makeShaderOptions(ck.TileMode.Clamp, ck.TileMode.Clamp, ck.FilterMode.Linear, mips, m))
             p.setShader(s.keep(this.recolour.makeShaderWithChildren(colorUniforms(l), [shader])))

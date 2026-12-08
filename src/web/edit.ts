@@ -293,7 +293,7 @@ function dropping(): Drag['drop'] {
 const round = (v: number) => Math.round(v * 10) / 10
 
 function resizing(l: Layer, h: Handle): Drag['move'] {
-  const t = seen(l), picture = l.type === 'image' || l.type === 'video'
+  const t = seen(l), picture = (l.type === 'image' && !l.slice) || l.type === 'video'
   return (p, e) => {
     // ⇧ keeps the proportions, ⌥ the middle. A picture keeps its proportions by the corners anyway.
     const keep = e.shiftKey || (picture && h[0] && h[1])
@@ -346,6 +346,7 @@ export function slide(dx: number, dy: number) {
 }
 export function crop() {
   const l = selected()[0]
+  if (l?.slice && !app.cropping) return toast('A sliced picture cannot be cropped. Change its sizing to Fill first.')
   app.cropping = app.cropping || !l || l.locked || !['image', 'video'].includes(l.type) ? null : l.id
   if (app.cropping) toast('Drag the picture to move it inside the crop')
   changed()

@@ -5,7 +5,7 @@ import { animated, quantize, resolve, setKey, valueAt } from './keyframes.ts'
 import { inSeconds, type Beat } from './beat.ts'
 import { reparent } from './frames.ts'
 import { bounds } from './geometry.ts'
-import { ADJUST, BLENDS, FILTERS, GREEN, TINTS, FPS, LAYOUT, PRESETS, ancestors, layerEnd, subtree, tidy, tops, type Layout, newID, sourceTime, newBoard, newLayer, type Animatable, type Board, type Doc, type Easing, type Fill, type Layer, type LayerType, type Prop, type Reveal } from './model.ts'
+import { ADJUST, BLENDS, FILTERS, GREEN, TINTS, FPS, LAYOUT, SLICE, PRESETS, ancestors, layerEnd, subtree, tidy, tops, type Layout, newID, sourceTime, newBoard, newLayer, type Animatable, type Board, type Doc, type Easing, type Fill, type Layer, type LayerType, type Prop, type Reveal } from './model.ts'
 
 export interface Outcome { ok: boolean; message: string; id?: string; ids?: string[] }
 class Refusal extends Error {}
@@ -60,6 +60,7 @@ function enlarge(l: Layer, by: number, [x, y]: [number, number]) {
   }
   if (l.stroke) l.stroke = { ...l.stroke, width: n(l.stroke.width) }
   if (l.shadow) l.shadow = { ...l.shadow, x: n(l.shadow.x), y: n(l.shadow.y), blur: n(l.shadow.blur) }
+  if (l.slice) l.slice = { ...l.slice, cornerScale: clamp(l.slice.cornerScale * by, 0.05, 8) }
   if (l.layout) l.layout = { ...l.layout, gap: n(l.layout.gap), padding: [n(l.layout.padding[0]), n(l.layout.padding[1])] }
 }
 
@@ -672,6 +673,18 @@ export function setProps(l: Layer, props: any, t: number) {
           const g = { ...GREEN, ...l.greenScreen, ...v }
           l.greenScreen = { color: color(g.color), reach: clamp(num(g.reach, 'reach'), 0, 1), soft: clamp(num(g.soft, 'soft'), 0, 1), spill: clamp(num(g.spill, 'spill'), 0, 1) }
         }
+        break
+      }
+      case 'slice': {
+        if (v === null) { l.slice = null; break }
+        if (l.type !== 'image') refuse('slice is for pictures')
+        if (typeof v !== 'object') refuse('slice: {left, top, right, bottom, cornerScale, center} or null')
+        const odd = Object.keys(v).find(p => !(p in SLICE))
+        if (odd) refuse(`slice has no ${odd}; it takes ${Object.keys(SLICE).join(', ')}`)
+        const c = { ...SLICE, ...l.slice, ...v }
+        for (const p of ['left', 'top', 'right', 'bottom'] as const) if (!(num(c[p], p) >= 0 && c[p] <= 1)) refuse(`${p}: a fraction of the picture, from 0 to 1`)
+        if (c.left + c.right > 0.998 || c.top + c.bottom > 0.998) refuse('slice: left and right, and top and bottom, must leave some of the middle')
+        l.slice = { left: c.left, top: c.top, right: c.right, bottom: c.bottom, cornerScale: clamp(num(c.cornerScale, 'cornerScale'), 0.05, 8), center: oneOf(c.center, ['stretch', 'tile'], 'center') }
         break
       }
       case 'sizing': l.sizing = oneOf(v, ['fill', 'fit'], k); break
