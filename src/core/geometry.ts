@@ -46,8 +46,8 @@ export function resize(l: Box, h: Handle, to: Point, keepRatio: boolean, centred
   let nh = h[1] ? Math.max(h[1] * p[1] * k + (centred ? 0 : ht / 2), 4) : ht
   if (keepRatio) {
     const kx = nw / w, ky = nh / ht
-    // Whichever side moved further leads; an edge leads alone.
-    const f = !h[0] ? ky : !h[1] ? kx : Math.abs(kx - 1) > Math.abs(ky - 1) ? kx : ky
+    // The corner stays on its diagonal, as near the pointer as it can; an edge leads alone.
+    const f = !h[0] ? ky : !h[1] ? kx : (nw * w + nh * ht) / (w * w + ht * ht)
     nw = w * f; nh = ht * f
   }
   const size: Point = [nw, nh]
@@ -84,23 +84,24 @@ export function slideCrop(l: Box, c: Crop, from: Point, to: Point): Crop {
 }
 
 /** Move a side of the box over a picture that stays where it is. */
-export function resizeCrop(l: Box, c: Crop, h: Handle, to: Point): { crop: Crop; size: Point; center: Point } {
-  const p = toLocal(l, to), side = { ...l }
-  const edge = (i: 0 | 1): [number, number] => {
-    const n = l.size[i], per = c[i + 2]! / n
-    // The picture's own edges, in the layer's box.
-    const lo = -n / 2 - c[i]! / per, hi = lo + 1 / per
-    let a = -n / 2, b = n / 2
-    if (h[i] < 0) a = Math.min(Math.max(p[i], lo), b - 8)
-    if (h[i] > 0) b = Math.max(Math.min(p[i], hi), a + 8)
-    return [a, b]
+export function resizeCrop(l: Box, c: Crop, h: Handle, to: Point, keepRatio = false, centred = false): { crop: Crop; size: Point; center: Point } {
+  const want = resize(l, h, to, keepRatio, centred).size, axes = [0, 1] as const
+  // Which way each side grows: 0 is both ways at once.
+  const way = axes.map(i => centred ? 0 : h[i])
+  // The picture's own edges, in the layer's box, and so how big the box can be.
+  const lo = axes.map(i => -l.size[i] / 2 - c[i] / c[i + 2]! * l.size[i])
+  const room = axes.map(i => { const hi = lo[i]! + l.size[i] / c[i + 2]!; return way[i]! > 0 ? hi + l.size[i] / 2 : way[i]! < 0 ? l.size[i] / 2 - lo[i]! : 2 * Math.min(hi, -lo[i]!) })
+  const f = Math.max(Math.min(want[0] / l.size[0], room[0]! / l.size[0], room[1]! / l.size[1]), 8 / Math.min(...l.size))
+  const size = axes.map(i => keepRatio ? l.size[i] * f : h[i] ? Math.max(Math.min(want[i], room[i]!), 8) : l.size[i]) as Point
+  const mid = axes.map(i => way[i]! * (size[i] - l.size[i]) / 2) as Point
+  const crop = [0, 0, 0, 0] as Crop
+  for (const i of axes) {
+    const per = c[i + 2]! / l.size[i]
+    crop[i] = Math.max(c[i] + (mid[i] - size[i] / 2 + l.size[i] / 2) * per, 0)
+    crop[i + 2] = size[i] * per
   }
-  const [x0, x1] = edge(0), [y0, y1] = edge(1)
-  const px = c[2] / l.size[0], py = c[3] / l.size[1]
-  const crop: Crop = [c[0] + (x0 + l.size[0] / 2) * px, c[1] + (y0 + l.size[1] / 2) * py, (x1 - x0) * px, (y1 - y0) * py]
-  side.size = [x1 - x0, y1 - y0]
-  const was = toBoard(l, [(x0 + x1) / 2, (y0 + y1) / 2]), now = toBoard(side, [0, 0])
-  return { crop, size: side.size, center: [l.center[0] + was[0] - now[0], l.center[1] + was[1] - now[1]] }
+  const was = toBoard(l, mid), now = toBoard({ ...l, size }, [0, 0])
+  return { crop, size, center: [l.center[0] + was[0] - now[0], l.center[1] + was[1] - now[1]] }
 }
 
 /** The smallest nudge that lines something up, per axis. Measured from where the drag started, every time. */

@@ -1,7 +1,7 @@
 // Working on the canvas: pick, move, resize, rotate, and type.
 
 import { ancestors, isVisible, subtree, tops, type Layer } from '../core/model.ts'
-import { resizeCrop, slideCrop, visibleCrop, bounds, corners, handlePoint, hits, pivot, resize, snap, toBoard, type Handle, type Point } from '../core/geometry.ts'
+import { resizeCrop, slideCrop, uncropped, visibleCrop, bounds, corners, handlePoint, hits, pivot, resize, snap, toBoard, type Handle, type Point } from '../core/geometry.ts'
 import { boardAt, row } from './view.ts'
 import { moveInto } from './tree.ts'
 import { toast } from './ui.ts'
@@ -78,7 +78,9 @@ function pick(p: Point, add = false, deep = false): Layer | undefined {
   return [hit, ...ancestors(b, hit)].findLast(l => !entered.has(l)) ?? hit
 }
 
-interface Drag { move(p: Point, e: PointerEvent): any[]; click?(): void; drop?(p: Point): any[]; carry?: Layer[]; size?: Point; to?: string; from: Point; x: number; y: number; travelled: boolean; edits: any[] }
+/** The keys held during a drag. */
+type Held = Pick<PointerEvent, 'shiftKey' | 'altKey' | 'metaKey' | 'ctrlKey'>
+interface Drag { move(p: Point, e: Held): any[]; at?: Point; click?(): void; drop?(p: Point): any[]; carry?: Layer[]; size?: Point; to?: string; from: Point; x: number; y: number; travelled: boolean; edits: any[] }
 let drag: Drag | null = null
 
 export function startEditing(pause: () => void, focus: (board: string, keep?: string[]) => void) {
@@ -90,7 +92,8 @@ export function startEditing(pause: () => void, focus: (board: string, keep?: st
     if (!board()) return
     const target = e.target as Element
     // A press on another board is a press on that board, so it can pick up what is there.
-    const over = target.hasAttribute('data-handle') || target.hasAttribute('data-rotate') ? null : boardAt(point(e))
+    const sliding = app.cropping && selected()[0] && hits(whole(seen(selected()[0]!)), point(e))
+    const over = sliding || target.hasAttribute('data-handle') || target.hasAttribute('data-rotate') ? null : boardAt(point(e))
     const add = e.shiftKey || e.metaKey || e.ctrlKey
     // With ⇧ or ⌘ what is picked on the other boards stays picked.
     if (over) focus(over.b.id, add ? [...app.selection] : [])
@@ -99,7 +102,8 @@ export function startEditing(pause: () => void, focus: (board: string, keep?: st
     const base = { from: p, x: e.clientX, y: e.clientY, travelled: false, edits: [] }
     if (app.cropping && only) {
       if (handle) drag = { ...base, move: cropping(only, handle.split(',').map(Number) as Handle) }
-      else if (hits(seen(only), p)) drag = { ...base, move: cropping(only, null) }
+      // Anywhere on the picture, the part cut off included: the box can be a thin strip of it.
+      else if (sliding) drag = { ...base, move: cropping(only, null) }
       else { app.cropping = null; changed(); return }
     } else if (handle && only) drag = { ...base, move: resizing(only, handle.split(',').map(Number) as Handle) }
     else if (target.hasAttribute('data-rotate') && only) drag = { ...base, move: rotating(only, p) }
@@ -125,10 +129,19 @@ export function startEditing(pause: () => void, focus: (board: string, keep?: st
     // A click is a drag of no length, and must not move anything.
     if (!drag.travelled && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 3) return
     drag.travelled = true
-    const p = point(e)
-    drag.edits = drag.move(p, e)
-    crossing(drag, p)
-    preview(drag.edits)
+    step(drag, point(e), e)
+  })
+  const step = (d: Drag, p: Point, e: Held) => {
+    d.at = p
+    d.edits = d.move(p, e)
+    crossing(d, p)
+    preview(d.edits)
+  }
+  // ⇧ or ⌥ pressed or let go part way counts at once, without waiting for the pointer to move.
+  for (const kind of ['keydown', 'keyup'] as const) addEventListener(kind, e => {
+    if (!drag || !['Shift', 'Alt', 'Meta', 'Control'].includes(e.key)) return
+    e.preventDefault()
+    if (drag.at) step(drag, drag.at, e)
   })
   const end = (keep: boolean, p?: Point) => {
     const d = drag
@@ -245,7 +258,8 @@ const round = (v: number) => Math.round(v * 10) / 10
 function resizing(l: Layer, h: Handle): Drag['move'] {
   const t = seen(l), picture = l.type === 'image' || l.type === 'video'
   return (p, e) => {
-    const keep = h[0] && h[1] ? picture !== e.shiftKey : e.shiftKey
+    // ⇧ keeps the proportions, ⌥ the middle. A picture keeps its proportions by the corners anyway.
+    const keep = e.shiftKey || (picture && h[0] && h[1])
     const r = resize(t, h, p, !!keep, e.altKey)
     // Pulled to a size, it no longer takes its size from what is in it.
     const rest: any = {}
@@ -259,15 +273,25 @@ function resizing(l: Layer, h: Handle): Drag['move'] {
 /** Crop: the handles move the box over the picture, and a drag slides the picture under the box. */
 function cropping(l: Layer, h: Handle | null): Drag['move'] {
   const t = seen(l), c = visibleCrop(t)
-  return p => {
+  return (p, e) => {
     if (!h) return change(l, { crop: slideCrop(t, c, drag!.from, p) })
-    const r = resizeCrop(t, c, h, p)
+    const r = resizeCrop(t, c, h, p, e.shiftKey, e.altKey)
     return put(l, { crop: r.crop, size: r.size, center: r.center }, t)
   }
+}
+/** The whole of a picture, with what its crop hides. */
+const whole = (l: Layer): Layer => ({ ...l, ...uncropped(l) })
+/** The arrows, while cropping: the picture moves and the box stays. */
+export function slide(dx: number, dy: number) {
+  const l = selected()[0]
+  if (!l) return
+  const t = seen(l), [x, y] = t.center
+  commit(change(l, { crop: slideCrop(t, visibleCrop(t), [x, y], [x + dx, y + dy]) }))
 }
 export function crop() {
   const l = selected()[0]
   app.cropping = app.cropping || !l || l.locked || !['image', 'video'].includes(l.type) ? null : l.id
+  if (app.cropping) toast('Drag the picture to move it inside the crop')
   changed()
 }
 

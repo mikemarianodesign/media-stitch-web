@@ -24,8 +24,11 @@ test('a resize leaves the opposite side where it is, however the layer is turned
 })
 
 test('resizing from the middle and in proportion', () => {
-  const r = { ...box, ...resize(box, [1, 1], toBoard(box, [200, 60]), true, true) }
+  const r = { ...box, ...resize(box, [1, 1], toBoard(box, [200, 100]), true, true) }
   near(r.size, [400, 200])
+  // Pulled in along a thin strip, it shrinks, though the hand slips down a little.
+  const strip: any = { ...box, size: [700, 100] }
+  assert.ok(resize(strip, [1, 1], toBoard(strip, [200, 70]), true, false).size[0] < 600)
   near(toBoard(r, [0, 0]), toBoard(box, [0, 0]))
 })
 
@@ -164,4 +167,15 @@ test('a first key that changes what came before it says so', () => {
   const f = applyEdits(newDoc('t', '9:16'), [{ op: 'add', type: 'frame', props: { name: 'f', start: 2 } }, { op: 'add', type: 'rectangle', in: 'f', props: { name: 'r' } }, { op: 'animate', layer: 'r', at: 2, duration: 1, from: { opacity: 0 }, to: { opacity: 1 } }])
   assert.doesNotMatch(f.outcomes[2]!.message, /Note/)
   assert.match(f.outcomes[2]!.message, /^2: animate [0-9a-f]{8} "r" opacity/)
+})
+
+test('a crop resizes in proportion and from the middle, and stays on the picture', () => {
+  const l = pic(), c: any = [0.4, 0.45, 0.2, 0.1]
+  for (const [keep, mid] of [[true, false], [false, true], [true, true]] as const) for (const h of [[1, 1], [-1, 0], [0, 1]] as Handle[]) for (const far of [130, 5000]) {
+    const r = resizeCrop(l, c, h, toBoard(l, [h[0] * far, h[1] * far]), keep, mid)
+    if (keep) near([r.size[0] / r.size[1]], [2])
+    if (mid) near(toBoard({ ...l, ...r }, [0, 0]), toBoard(l, [0, 0]))
+    near([r.crop[2] / r.size[0], r.crop[3] / r.size[1]], [c[2] / 200, c[3] / 100])
+    for (const i of [0, 1]) assert.ok(r.crop[i]! >= -1e-9 && r.crop[i]! + r.crop[i + 2]! <= 1 + 1e-9, String(r.crop))
+  }
 })

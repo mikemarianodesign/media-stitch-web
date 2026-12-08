@@ -6,7 +6,7 @@ import { bounds } from '../core/geometry.ts'
 import { PRESETS, isVisible, shownMedia, layerEnd, moves, tops, pictureTime, sourceTime, type Board, type Doc } from '../core/model.ts'
 import { Renderer, type Assets } from '../render/skia.ts'
 import { copyBoard, pasteAnimation, startClipboard } from './clipboard.ts'
-import { crop, finishTyping, overlay, point, startEditing, type } from './edit.ts'
+import { crop, finishTyping, overlay, point, startEditing, type, slide } from './edit.ts'
 import { icon, setIcon } from './icons.ts'
 import { actions, inspector } from './inspector.ts'
 import { haveAll, loadFonts } from './fonts.ts'
@@ -541,6 +541,7 @@ addEventListener('keydown', e => {
   if (key === ',' || key === '.') return run(() => { pause(); seek(app.time + (key === '.' ? 1 : -1) / 30) })
   if (arrow) return run(() => {
     const n = e.shiftKey ? 10 : 1
+    if (app.cropping) return slide(arrow[0] * n, arrow[1] * n)
     commit(chosenTops().filter(l => !l.locked && l.type !== 'audio').flatMap(l => { const [x, y] = now(l).center; return change(l, { center: [x + arrow[0] * n, y + arrow[1] * n] }) }))
   })
   const kind = ({ t: 'text', r: 'rectangle', o: 'ellipse' } as Record<string, string>)[key]

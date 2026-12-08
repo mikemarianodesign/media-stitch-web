@@ -194,10 +194,10 @@ That last one works on any short video you have, even if it was made somewhere e
 | To | Do this |
 |---|---|
 | **Add something** | Drop pictures, video or sound on the canvas, or press T for text, R for a rectangle, O for an ellipse |
-| **Move or resize it** | Drag it, or pull a handle. Use the round knob to rotate. |
+| **Move or resize it** | Drag it, or pull a handle: ⇧ keeps its proportions, ⌥ resizes from the middle. Use the round knob to rotate. |
 | **Change the words** | Double-click the text |
 | **Add music or a sound effect** | Press the music note, at the bottom of the canvas |
-| **Crop a picture or video** | Double-click it |
+| **Crop a picture or video** | Double-click it and pull the handles. Drag the picture, or use the arrows, to move it inside the crop |
 | **Change when it appears** | Drag its bar in the timeline, or the bar's ends |
 | **Cut to the beat** | Select the song and press Find the beat; dragging in the timeline then snaps to it. Hold Command or Control to drag freely |
 | **Group things** | Select them and press ⌘G |
