@@ -112,7 +112,7 @@ Each edit is one of:
 {op:"keyframe", layer, time, props, easing?, out? (how it leaves, if not as it arrives)}
 {op:"clearKeyframes", layer, props?:[names]}  {op:"moveKey", layer, time, to}  {op:"deleteKey", layer, time}
 {op:"split", layer, time} cuts in two  {op:"freeze", layer, time, duration} holds a frame of a video, then carries on
-{op:"shift", layer, by} moves a layer and its keys in time  {op:"replace", layer, path or media} swaps its file and keeps the rest  {op:"duplicate", layer, to?: board, props?} copies it and all that is in it, with those props; then change the parts, as "Card 2/Title"  {op:"toBoard", layers:[...], to: board, by?:[x, y]} moves layers to another board
+{op:"resize", layers, by: 1.5} makes them and all that is in them bigger or smaller, words and animation included; around?: [x, y] stays still  {op:"shift", layer, by} moves a layer and its keys in time  {op:"replace", layer, path or media} swaps its file and keeps the rest  {op:"duplicate", layer, to?: board, props?} copies it and all that is in it, with those props; then change the parts, as "Card 2/Title"  {op:"toBoard", layers:[...], to: board, by?:[x, y]} moves layers to another board
 {op:"delete", layer}  {op:"order", layer, to:"front"|"back"|"forward"|"backward"}
 {op:"frame", layers:[...], props?} groups layers in a new frame  {op:"unframe", layer} ungroups  {op:"place", layers:[...], in: frame or null, or before or after: layer}
 {op:"board", board?, name?, duration?, background?, preset?, beat? {bpm, first: seconds}, index? (its place in the row)}  {op:"addBoard", name, preset}  {op:"duplicateBoard", board, name?}  {op:"deleteBoard", board}

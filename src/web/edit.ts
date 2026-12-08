@@ -1,11 +1,11 @@
 // Working on the canvas: pick, move, resize, rotate, and type.
 
 import { ancestors, isVisible, subtree, tops, type Layer } from '../core/model.ts'
-import { resizeCrop, slideCrop, uncropped, visibleCrop, bounds, corners, handlePoint, hits, pivot, resize, snap, toBoard, type Handle, type Point } from '../core/geometry.ts'
+import { resizeCrop, slideCrop, uncropped, visibleCrop, bounds, corners, handlePoint, hits, pivot, resize, snap, toBoard, type Box, type Handle, type Point } from '../core/geometry.ts'
 import { boardAt, row } from './view.ts'
 import { moveInto } from './tree.ts'
 import { toast } from './ui.ts'
-import { app, board, change, changed, chosen, commit, drop, now, preview, seen, within, select, selected } from './state.ts'
+import { app, board, boardOf, change, changed, chosen, chosenTops, commit, doc, drop, now, playhead, preview, seen, within, select, selected } from './state.ts'
 
 const HANDLES: Handle[] = [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]]
 const NS = 'http://www.w3.org/2000/svg'
@@ -43,18 +43,29 @@ export function overlay() {
   // And on the other boards, where they stand.
   for (const { b: o, x } of row()) if (o.id !== b.id)
     for (const l of o.layers) if (app.selection.has(l.id) && l.type !== 'audio') add('polygon', { points: corners(seen(l)).map(p => px([p[0] + x, p[1]]).join()).join(' '), class: 'outline' })
-  if (ls.length !== 1 || chosen().length !== 1 || ls[0]!.locked) return
+  if (!ls.length) return
+  const square = (p: Point, h: Handle, rotation: number) => {
+    const [x, y] = px(p), n = h[0] && h[1] ? 9 : 7
+    const angle = Math.atan2(h[1], h[0]) * 180 / Math.PI + rotation
+    const cursor = ['ew-resize', 'nwse-resize', 'ns-resize', 'nesw-resize'][((Math.round(angle / 45) % 4) + 4) % 4]
+    add('rect', { x: x - n / 2, y: y - n / 2, width: n, height: n, class: 'handle', 'data-handle': h.join(), style: `cursor:${cursor}` })
+  }
+  // Several have one box between them, and go by its corners.
+  if (chosen().length > 1) {
+    const mine = movable()
+    if (!mine.length || (mine.length === 1 && !spans())) return
+    const box = boxed(mine)
+    add('polygon', { points: corners(box).map(p => px(p).join()).join(' '), class: 'outline' })
+    for (const h of HANDLES) if (h[0] && h[1]) square(handlePoint(box, h), h, 0)
+    return
+  }
+  if (ls[0]!.locked) return
   const l = ls[0]!
   const top = px(handlePoint(l, [0, -1])), a = (l.rotation - 90) * Math.PI / 180
   const knob: Point = [top[0] + Math.cos(a) * 24, top[1] + Math.sin(a) * 24]
   if (!app.cropping) add('line', { x1: top[0], y1: top[1], x2: knob[0], y2: knob[1], class: 'outline' })
   if (!app.cropping) add('circle', { cx: knob[0], cy: knob[1], r: 6, class: 'knob', 'data-rotate': 1 })
-  for (const h of HANDLES) {
-    const [x, y] = px(handlePoint(l, h)), n = h[0] && h[1] ? 9 : 7
-    const angle = Math.atan2(h[1], h[0]) * 180 / Math.PI + l.rotation
-    const cursor = ['ew-resize', 'nwse-resize', 'ns-resize', 'nesw-resize'][((Math.round(angle / 45) % 4) + 4) % 4]
-    add('rect', { x: x - n / 2, y: y - n / 2, width: n, height: n, class: 'handle', 'data-handle': h.join(), style: `cursor:${cursor}` })
-  }
+  for (const h of HANDLES) square(handlePoint(l, h), h, l.rotation)
 }
 
 // MARK: dragging
@@ -97,7 +108,12 @@ export function startEditing(pause: () => void, focus: (board: string, keep?: st
     // With ⌥ it is a copy being dragged, and ⇧ then only keeps it straight.
     const add = !e.altKey && (e.shiftKey || e.metaKey || e.ctrlKey)
     // With ⇧ or ⌘ what is picked on the other boards stays picked.
-    if (over) focus(over.b.id, add ? [...app.selection] : [])
+    // So does it with a press on something picked already, which may be the start of moving them all.
+    if (over) {
+      const q: Point = [point(e)[0] - over.x, point(e)[1]]
+      const held = add || over.b.layers.some(l => app.selection.has(l.id) && !l.locked && l.type !== 'audio' && isVisible(l, over.b, playhead(over.b)) && hits(seen(l), q))
+      focus(over.b.id, held ? [...app.selection] : [])
+    }
     const p = point(e)
     const handle = target.getAttribute('data-handle'), only = selected()[0]
     const base = { from: p, x: e.clientX, y: e.clientY, travelled: false, edits: [] }
@@ -106,7 +122,8 @@ export function startEditing(pause: () => void, focus: (board: string, keep?: st
       // Anywhere on the picture, the part cut off included: the box can be a thin strip of it.
       else if (sliding) drag = { ...base, move: cropping(only, null) }
       else { app.cropping = null; changed(); return }
-    } else if (handle && only) drag = { ...base, move: resizing(only, handle.split(',').map(Number) as Handle) }
+    } else if (handle && chosen().length > 1) drag = { ...base, move: enlarging(handle.split(',').map(Number) as Handle) }
+    else if (handle && only) drag = { ...base, move: resizing(only, handle.split(',').map(Number) as Handle) }
     else if (target.hasAttribute('data-rotate') && only) drag = { ...base, move: rotating(only, p) }
     else {
       const hit = pick(p, add, e.metaKey || e.ctrlKey)
@@ -123,7 +140,7 @@ export function startEditing(pause: () => void, focus: (board: string, keep?: st
         if (add) for (const f of ancestors(board()!, hit)) app.selection.delete(f.id)
         select([hit.id], add)
       }
-      drag = { ...base, click, move: moving(), drop: dropping(), carry: movable(), size: selected()[0] && now(selected()[0]!).size }
+      drag = { ...base, click, move: moving(), drop: dropping(), carry: carried(), size: selected()[0] && now(selected()[0]!).size }
     }
     stage.setPointerCapture(e.pointerId)
   })
@@ -189,7 +206,7 @@ export function startEditing(pause: () => void, focus: (board: string, keep?: st
 
 /** Carried over another board, it is on that board: the pointer says which. */
 function crossing(d: Drag, p: Point) {
-  const over = d.carry?.length ? boardAt(p) : undefined
+  const over = d.carry?.length && !spans() ? boardAt(p) : undefined
   d.to = over && over.b.id !== board()!.id ? over.b.id : undefined
   if (!d.to) return
   app.guides = { x: null, y: null }
@@ -203,13 +220,17 @@ const at = (l: Layer, t = seen(l)) => ({ l, t })
 
 function moving(): Drag['move'] {
   const b = board()!, chosen = movable()
-  if (chosen.length === 1 && laidOut(chosen[0]!)) return shuffling(chosen[0]!)
-  const ls = chosen.map(l => at(l)), mine = new Set(chosen.flatMap(l => subtree(b, l)))
+  if (chosen.length === 1 && !spans() && laidOut(chosen[0]!)) return shuffling(chosen[0]!)
+  // What is picked on the other boards goes the same way.
+  const free = carried().filter(l => !laidOut(l)), others = free.filter(l => !chosen.includes(l)).map(l => at(l))
+  let said = !!free.length
+  const ls = chosen.filter(l => free.includes(l)).map(l => at(l)), mine = new Set(chosen.flatMap(l => subtree(b, l)))
   const box = ls.length ? bounds(ls.map(x => x.t)) : null
   const still = b.layers.filter(l => l.type !== 'audio' && !mine.has(l) && !l.locked && isVisible(l, b, app.time)).map(l => bounds([seen(l)]))
   const xs = [0, b.width / 2, b.width, ...still.flatMap(s => [s.x0, (s.x0 + s.x1) / 2, s.x1])]
   const ys = [0, b.height / 2, b.height, ...still.flatMap(s => [s.y0, (s.y0 + s.y1) / 2, s.y1])]
   return (p, e) => {
+    if (!said) { said = true; toast('Their frames keep these in place. Move the frames instead') }
     const from = drag!.from
     let dx = p[0] - from[0], dy = p[1] - from[1]
     if (e.shiftKey) Math.abs(dx) > Math.abs(dy) ? (dy = 0) : (dx = 0)
@@ -221,11 +242,16 @@ function moving(): Drag['move'] {
       if (!(e.shiftKey && dx === 0)) { dx += sx.by; app.guides.x = sx.at }
       if (!(e.shiftKey && dy === 0)) { dy += sy.by; app.guides.y = sy.at }
     }
-    return ls.flatMap(({ l, t }) => put(l, { center: [t.center[0] + dx, t.center[1] + dy] }, t))
+    return [...ls, ...others].flatMap(({ l, t }) => put(l, { center: [t.center[0] + dx, t.center[1] + dy] }, t))
   }
 }
 const movable = () => tops(board()!, selected()).filter(l => !l.locked && l.type !== 'audio')
-const laidOut = (l: Layer) => board()!.layers.find(f => f.id === l.parent)?.layout
+/** The same, on every board. */
+const carried = () => chosenTops().filter(l => !l.locked && l.type !== 'audio')
+/** Whether what is picked is on more boards than one. */
+const spans = () => chosen().length > selected().length
+const boxed = (ls: Layer[]): Box => { const r = bounds(ls.map(seen)); return { center: [(r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2], size: [r.x1 - r.x0, r.y1 - r.y0], anchor: [0.5, 0.5], rotation: 0, scale: 1 } }
+const laidOut = (l: Layer) => boardOf(l.id)?.layers.find(f => f.id === l.parent)?.layout
 
 /** A change of place on the board, as the layer's own frame has it. */
 function put(l: Layer, g: { center?: Point; size?: Point; crop?: any; rotation?: number }, t: Layer, rest: object = {}) {
@@ -249,7 +275,7 @@ function shuffling(l: Layer): Drag['move'] {
 /** Let go wholly inside a frame, a layer goes into it; let go outside its own, it comes out. */
 function dropping(): Drag['drop'] {
   const b = board()!, ls = movable()
-  if (!ls.length || ls.some(l => l.parent !== ls[0]!.parent)) return
+  if (!ls.length || spans() || ls.some(l => l.parent !== ls[0]!.parent)) return
   const mine = ls.flatMap(l => subtree(b, l)).map(l => l.id), was = ls[0]!.parent
   return p => {
     const b = board()!, moved = b.layers.filter(l => ls.some(x => x.id === l.id))
@@ -278,6 +304,25 @@ function resizing(l: Layer, h: Handle): Drag['move'] {
     if (l.layout) { const { hug } = l.layout, w = !h[0] && ['both', 'width'].includes(hug), ht = !h[1] && ['both', 'height'].includes(hug); rest.layout = { hug: w ? ht ? 'both' : 'width' : ht ? 'height' : 'none' } }
     if (laidOut(l)) return change(l, { size: r.size.map(round), ...rest, ...(h[0] ? { fillWidth: false } : {}), ...(h[1] ? { fillHeight: false } : {}) })
     return put(l, { size: r.size, center: r.center }, t, rest)
+  }
+}
+
+/** Several at once, in proportion. Those on other boards grow as much, each board's by the same corner. */
+function enlarging(h: Handle): Drag['move'] {
+  const here = boxed(movable())
+  const groups = (doc()?.boards ?? []).map(b => carried().filter(l => b.layers.includes(l))).filter(ls => ls.length)
+    .map(ls => ({ box: boxed(ls), ls: ls.map(l => ({ ...at(l), scale: now(l).scale })) }))
+  return (p, e) => {
+    const by = Math.max(resize(here, h, p, true, e.altKey).size[0] / here.size[0], 0.02)
+    return groups.flatMap(({ box, ls }) => {
+      const spot = e.altKey ? box.center : handlePoint(box, [-h[0], -h[1]] as Handle)
+      return ls.flatMap(({ l, t, scale }) => {
+        if (!app.recording) return [{ op: 'resize', layer: l.id, by, around: within({ ...box, center: spot, size: [0, 0] as Point }, l.parent).center }]
+        // Animated, it is the scale that has keys.
+        const v = pivot(t), g = [0, 1].map(i => t.center[i]! + (v[i]! - spot[i]!) * (by - 1)) as Point
+        return put(l, { center: g }, t, { scale: Math.round(scale * by * 1000) / 1000 })
+      })
+    })
   }
 }
 

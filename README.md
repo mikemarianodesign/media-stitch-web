@@ -212,6 +212,7 @@ That last one works on any short video you have, even if it was made somewhere e
 |---|---|
 | **Add something** | Drop pictures, video or sound on the canvas, or press T for text, R for a rectangle, O for an ellipse |
 | **Move or resize it** | Drag it, or pull a handle: ⇧ keeps its proportions, ⌥ resizes from the middle. Use the round knob to rotate. |
+| **Move or resize several** | ⇧-click each one, on any slide, then drag them or pull a corner. They all change together, words included. |
 | **Make a copy** | Hold ⌥ and drag it. Hold ⇧ too to keep the copy in line |
 | **Change the words** | Double-click the text |
 | **Add music or a sound effect** | Press the music note, at the bottom of the canvas |

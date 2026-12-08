@@ -50,6 +50,19 @@ function named(message: string, ...docs: Doc[]): string {
   })
 }
 
+/** A layer and its animation, so many times as big, with one spot staying where it is. */
+function enlarge(l: Layer, by: number, [x, y]: [number, number]) {
+  const n = (v: number) => Math.round(v * by * 100) / 100, at = (v: number, o: number) => Math.round((o + (v - o) * by) * 100) / 100
+  for (const v of [l, ...l.keys.map(k => k.values)]) {
+    if (v.center) v.center = [at(v.center[0], x), at(v.center[1], y)]
+    if (v.size) v.size = [n(v.size[0]), n(v.size[1])]
+    for (const k of ['fontSize', 'cornerRadius', 'blur', 'backgroundBlur'] as const) if (v[k] !== undefined) v[k] = n(v[k]!)
+  }
+  if (l.stroke) l.stroke = { ...l.stroke, width: n(l.stroke.width) }
+  if (l.shadow) l.shadow = { ...l.shadow, x: n(l.shadow.x), y: n(l.shadow.y), blur: n(l.shadow.blur) }
+  if (l.layout) l.layout = { ...l.layout, gap: n(l.layout.gap), padding: [n(l.layout.padding[0]), n(l.layout.padding[1])] }
+}
+
 function perform(doc: Doc, e: any, file?: Imported | string): { message: string; id?: string; ids?: string[] } {
   switch (e.op) {
     case 'add': {
@@ -164,6 +177,20 @@ function perform(doc: Doc, e: any, file?: Imported | string): { message: string;
       b.layers = [...rest.slice(0, at), ...ls, ...rest.slice(at)]
       tidy(b)
       return { message: ls.map(l => l.id).join(', '), id: ls[0]?.id }
+    }
+    case 'resize': {
+      // Everything about them, in proportion: their words, their contents, and the paths they move along.
+      const found = list(e.layers ?? [e.layer]).map(ref => layer(doc, { layer: ref, board: e.board })), b = found[0]?.b ?? refuse('no layers')
+      const ls = tops(b, b.layers.filter(x => found.some(f => f.l === x) && x.type !== 'audio')), by = num(e.by, 'by')
+      if (!ls.length) refuse('nothing that has a size')
+      if (found.some(f => f.b !== b)) refuse('those are on different boards; resize them a board at a time')
+      if (!(by >= 0.01 && by <= 100)) refuse('by is how many times as big, from 0.01 to 100')
+      // `around` is the spot that stays still, measured as the layers' own places are.
+      if (ls.some(l => l.parent !== ls[0]!.parent)) refuse('those are in different frames; resize them a frame at a time')
+      const t = num(e.time ?? 0, 'time'), r = bounds(ls.map(l => resolve(l, t)))
+      const spot = nums(e.around ?? [(r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2], 2, 'around') as [number, number]
+      for (const l of ls) for (const x of subtree(b, l)) enlarge(x, by, x === l ? spot : [0, 0])
+      return { message: `${ls.map(l => l.id).join(', ')} by ${Math.round(by * 1000) / 1000}`, id: ls[0]!.id, ids: ls.map(l => l.id) }
     }
     case 'toBoard': {
       // To another board, on top. `by` is how far apart the two boards measure the same spot.
@@ -352,7 +379,7 @@ function perform(doc: Doc, e: any, file?: Imported | string): { message: string;
       return { message: b.name }
     }
   }
-  return refuse('unknown op; one of add, import, replace, set, keyframe, animate, clearKeyframes, moveKey, deleteKey, easeKey, split, freeze, shift, duplicate, delete, order, place, toBoard, frame, unframe, board, addBoard, duplicateBoard, deleteBoard')
+  return refuse('unknown op; one of add, import, replace, set, keyframe, animate, clearKeyframes, moveKey, deleteKey, easeKey, split, freeze, shift, duplicate, delete, order, place, resize, toBoard, frame, unframe, board, addBoard, duplicateBoard, deleteBoard')
 }
 
 /** `under` a layer, `to: "back"`, or on top. */
