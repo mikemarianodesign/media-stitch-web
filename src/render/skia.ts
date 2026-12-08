@@ -89,14 +89,17 @@ export class Renderer {
       // A faded layer blurs less. A gradient that fades out takes the blur with it, measured against its strongest color: in steps, each a
       // blur of what the last one left, so it really gets sharper and is not just a sharp picture over a soft one.
       const alphas = typeof l.fill === 'string' ? [1] : l.fill.colors.map(c => rgba(c)[3] / 255), most = Math.max(...alphas)
-      const steps = most > 0 && Math.min(...alphas) < most - 0.01 ? 4 : 1, size = l.backgroundBlur * l.opacity / Math.sqrt(steps)
+      const steps = most > 0 && Math.min(...alphas) < most - 0.01 ? 8 : 1
       for (let i = 0; i < steps; i++) {
+        // Blurs add up as squares, so these make a radius that grows evenly from nothing: equal ones would start with a jump.
+        const size = l.backgroundBlur * l.opacity * Math.sqrt(2 * i + 1) / steps
         canvas.saveLayer(undefined, null, s.keep(ck.ImageFilter.MakeBlur(size, size, ck.TileMode.Mirror, null)), undefined, ck.TileMode.Mirror)
         if (steps > 1) {
           const fade = this.paint(s, l.fill, w, h, -w / 2, -h / 2)
           fade.setColorFilter(s.keep(ck.ColorFilter.MakeMatrix([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, steps / most, -i])))
           fade.setBlendMode(ck.BlendMode.DstIn)
-          canvas.drawRect(box, fade)
+          // Everywhere, not just the box: at a box's soft edge some of the blur would be left, as a hairline.
+          canvas.drawPaint(fade)
         }
         canvas.restore()
       }
