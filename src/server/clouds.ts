@@ -62,6 +62,8 @@ export interface Offload {
  *  every file reads as here. */
 export const offload: Offload = {
   async away(path) {
+    // Windows reports no blocks for any file, so there nothing can be told this way.
+    if (process.platform === 'win32') return false
     const s = await stat(path).catch(() => null)
     return !!s && s.isFile() && s.size > 0 && s.blocks === 0
   },
