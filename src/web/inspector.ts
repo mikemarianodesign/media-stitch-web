@@ -1,13 +1,13 @@
 // The panel on the right: properties of what is selected, or of the board.
 
 import { animated, quantize } from '../core/keyframes.ts'
-import { ADJUST, BLENDS, FILTERS, GREEN, LAYOUT, SLICE, TINTS, PRESETS, layerEnd, type Layout, type Fill, type Gradient, type Layer, type Prop } from '../core/model.ts'
+import { ADJUST, BLENDS, FILTERS, GREEN, LAYOUT, SLICE, TINTS, PRESETS, layerEnd, shownMedia, type Layout, type Fill, type Gradient, type Layer, type Prop } from '../core/model.ts'
 import { bounds } from '../core/geometry.ts'
 import { nearest } from '../core/google.ts'
 import { chooseFont, have, weightsOf } from './fonts.ts'
 import { icon, iconButton } from './icons.ts'
 import { alike, app, board, boardOf, change, chosen as everything, commit, doc, now, preview, rewind, seen, selected, within } from './state.ts'
-import { TYPE_ICON } from './timeline.ts'
+import { isVector, layerIcon } from './timeline.ts'
 import { exportLayers } from './layerexport.ts'
 import { toast } from './ui.ts'
 
@@ -234,7 +234,7 @@ function layerPanel(chosen: Layer[]): HTMLElement[] {
   refreshers.push(() => { name.textContent = one ? first().name : `${all().length} layers` })
   const order = (to: string) => { commit(all().map(l => ({ op: 'order', layer: l.id, to }))) }
   const across = new Set(chosen.map(l => boardOf(l.id))).size > 1
-  title.append(icon(one ? TYPE_ICON[l.type] : 'dashboard'), name,
+  title.append(icon(one ? layerIcon(l) : 'dashboard'), name,
     ...(one && l.type === 'frame' ? [iconButton('ungroup', 'Take the frame away and leave what is in it (⇧⌘G)', () => actions.ungroup())] : []),
     ...(one && alike(l).length > 1 ? [iconButton('select_all', `Select every layer called “${l.name}”, on all boards (⌥⌘A)`, () => actions.alike())] : []),
     iconButton('flip_to_front', 'Bring forward (⌘])', () => order('forward')), iconButton('flip_to_back', 'Send backward (⌘[)', () => order('backward')),
@@ -317,7 +317,13 @@ function layerPanel(chosen: Layer[]): HTMLElement[] {
   if (picture) {
     const b = iconButton('crop', 'Crop (C, or double-click the picture)', () => actions.crop())
     refreshers.push(() => { b.ariaPressed = String(!!app.cropping) })
+    // What the file is, and for one made of pixels how many: past that, an export goes soft.
+    const file = shownMedia(l) ?? '', kind = file.match(/\.(\w+)$/)?.[1]?.toUpperCase() ?? '', [mw, mh] = l.mediaSize
+    const about = document.createElement('p')
+    about.className = 'about'
+    about.textContent = isVector(l) ? `${kind} · vector, sharp at any size` : [kind, mw && mh ? `${mw} × ${mh} px` : ''].filter(Boolean).join(' · ')
     out.push(section(l.type === 'video' ? 'Video' : 'Picture', [
+      about.textContent ? about : null,
       field('Sizing', choice(l.type === 'image' ? ['fill', 'fit', 'slice'] : ['fill', 'fit'], () => first().slice ? 'slice' : first().sizing, v => set(v === 'slice' ? { slice: {} } : { sizing: v, ...(first().slice ? { slice: null } : {}) }))),
       ...(l.slice ? slicing() : []),
       l.type === 'image' ? cutoutField() : null, ...(media ? sound() : [])], ...(l.slice ? [] : [diamond('crop'), iconButton('restart_alt', 'Reset the crop', () => set({ crop: null })), b])))

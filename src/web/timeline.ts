@@ -2,12 +2,15 @@
 
 import { nearestBeat } from '../core/beat.ts'
 import { quantize } from '../core/keyframes.ts'
-import { layerEnd, subtree, type Board, type Layer } from '../core/model.ts'
+import { layerEnd, shownMedia, subtree, type Board, type Layer } from '../core/model.ts'
 import { icon } from './icons.ts'
 import { dropOn, fold, listed, type Row } from './tree.ts'
 import { app, board, change, changed, commit, drop, preview, rewind, select } from './state.ts'
 
 export const TYPE_ICON: Record<Layer['type'], string> = { text: 'title', rectangle: 'crop_square', ellipse: 'circle', image: 'image', video: 'movie', audio: 'music_note', frame: 'tag' }
+/** An SVG is drawn with its own icon: it stays sharp at any size, and that is worth knowing before exporting it big. */
+export const isVector = (l: Layer) => l.type === 'image' && !!shownMedia(l)?.toLowerCase().endsWith('.svg')
+export const layerIcon = (l: Layer) => isVector(l) ? 'vector' : TYPE_ICON[l.type]
 
 const rows = document.getElementById('rows')!, pane = document.getElementById('timeline')!, ruler = document.getElementById('ruler')!
 let shownID = ''
@@ -74,7 +77,7 @@ function row({ l, depth, folds }: Row, b: Board) {
   const words = document.createElement('span')
   words.textContent = l.name
   name.style.setProperty('--depth', String(depth))
-  name.append(...(folds ? [fold(l)] : []), icon(TYPE_ICON[l.type]), words)
+  name.append(...(folds ? [fold(l)] : []), icon(layerIcon(l)), words)
   const toggle = (prop: 'hidden' | 'locked', on: string, off: string, title: string) => {
     const t = el('button', 'toggle' + (l[prop] ? ' set' : ''), { toggle: prop }) as HTMLButtonElement
     t.append(icon(l[prop] ? on : off))

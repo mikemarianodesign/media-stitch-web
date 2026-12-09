@@ -4,7 +4,7 @@ import { isVisible, subtree, tops, type Board, type Layer } from '../core/model.
 import { overlay } from './edit.ts'
 import { icon, keys, iconButton } from './icons.ts'
 import { app, board, commit, select } from './state.ts'
-import { TYPE_ICON, rename } from './timeline.ts'
+import { layerIcon, rename } from './timeline.ts'
 import { dropOn, fold, listed, type Row } from './tree.ts'
 
 const list = document.getElementById('layerlist')!, find = document.getElementById('findlayer') as HTMLInputElement
@@ -49,7 +49,7 @@ function row({ l, depth, folds }: Row) {
   name.className = 'name'
   words.textContent = l.name
   name.style.setProperty('--depth', String(depth))
-  name.append(...(folds ? [fold(l)] : []), icon(TYPE_ICON[l.type]), words)
+  name.append(...(folds ? [fold(l)] : []), icon(layerIcon(l)), words)
   const toggle = (prop: 'locked' | 'hidden', glyph: string, tip: string) => {
     const t = iconButton(glyph, `${tip} ${l.name}`, () => { commit([{ op: 'set', layer: l.id, props: { [prop]: !l[prop] } }]) })
     t.className = 'toggle' + (l[prop] ? ' set' : '')

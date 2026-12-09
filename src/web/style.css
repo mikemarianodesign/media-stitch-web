@@ -34,6 +34,7 @@ body.notimeline { grid-template-rows: 48px minmax(0, 1fr) 45px } body.notimeline
 #layers { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden }
 #layers h2 { font-size: 12px; font-weight: 600; margin: 0; padding: 12px 14px 8px } .find { margin: 0 10px 8px; flex: none } .find > .icon { width: 28px; color: var(--dim) } .find svg { width: 16px; height: 16px }
 #layerlist { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; position: relative; padding-bottom: 20px; user-select: none } #layerlist p { margin: 8px 14px; color: var(--dim) }
+#inspector p.about { margin: 0 0 8px; color: var(--dim); font-size: 12px }
 .layer { display: flex; align-items: center; height: 30px; padding-right: 6px; touch-action: none } .layer .name { flex: 1; color: var(--text) } .layer .name .icon { color: var(--dim) }
 .layer.away .name { opacity: .5 } .layer.off .name { opacity: .35 } .layer:hover { background: #ffffff0d } .layer.on { background: #36b5a538 } .layer.on .name { opacity: 1 }
 .layer:hover .toggle { opacity: 1 }
