@@ -1,4 +1,5 @@
-// Files on disk: <workspace>/<project>/project.json, media/ and exports/.
+// Files on disk: <workspace>/<file>/project.json, media/ and exports/.
+// A project is a folder of files, one level deep: <workspace>/<project>/<file>/. A file in one is named "Project/File".
 
 import { constants, copyFile, cp, mkdir, readFile, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
@@ -34,32 +35,117 @@ export class Store {
 
   get project(): string | null { return this.file?.name ?? null }
 
-  dir(project: string) {
-    // A name is user input on its way to a path.
-    if (!/^[^/\\\0]+$/.test(project) || project.startsWith('.')) throw new Error('That is not a usable file name')
-    return join(this.root, project)
+  dir(name: string) {
+    // A name is user input on its way to a path: one folder deep at most, and nothing that climbs out.
+    const parts = name.split('/')
+    if (parts.length > 2 || parts.some(p => !/^[^/\\\0]+$/.test(p) || p.startsWith('.'))) throw new Error('That is not a usable file name')
+    return join(this.root, ...parts)
+  }
+  /** The project a file is in, and its own name. */
+  static parts(name: string): [project: string | null, leaf: string] {
+    const i = name.indexOf('/')
+    return i < 0 ? [null, name] : [name.slice(0, i), name.slice(i + 1)]
+  }
+  static join = (project: string | null | undefined, leaf: string) => project ? `${project}/${leaf}` : leaf
+  private static usable(part: string, what = 'file') {
+    if (/[<>:"|?*\/\\\x00-\x1f]|\.$/.test(part) || part.length > 100 || part.startsWith('.') || !part.trim()) throw new Error(`That is not a usable ${what} name`)
   }
 
   /** A name being given to a file, which other computers have to be able to hold too. */
   private async free(name: string, from?: string): Promise<string> {
-    name = name.trim()
+    const [project, leaf] = Store.parts(name.trim())
+    name = Store.join(project?.trim(), leaf.trim())
+    Store.usable(leaf.trim())
+    if (project !== null) await this.isProject(project.trim())
+    else if (leaf.trim().toLowerCase() === 'fonts') throw new Error('That is not a usable file name')
     const dir = this.dir(name)
-    if (/[<>:"|?*\x00-\x1f]|\.$/.test(name) || name.length > 100 || name.toLowerCase() === 'fonts') throw new Error('That is not a usable file name')
     const there = await stat(dir).catch(() => null)
     // "my ad" to "My Ad" finds itself on most computers.
     if (there && !(from && there.ino === (await stat(this.dir(from))).ino)) throw new Error(`"${name}" already exists`)
     return name
   }
 
+  /** Every file, in its project or not, the latest first. */
   async list() {
+    return (await this.scan()).files
+  }
+  /** The projects, with how many files each holds; an empty one too. */
+  async projects() {
+    return (await this.scan()).projects
+  }
+  private async scan() {
     await mkdir(this.root, { recursive: true })
-    const out: { name: string; modified: string }[] = []
+    const files: { name: string; project: string | null; modified: string }[] = [], projects: { name: string; files: number; modified: string }[] = []
+    const fileIn = async (dir: string) => (await stat(join(dir, 'project.json')).catch(() => null))?.mtime.toISOString()
     for (const e of await readdir(this.root, { withFileTypes: true })) {
-      if (!e.isDirectory() || e.name.startsWith('.')) continue
-      const s = await stat(join(this.root, e.name, 'project.json')).catch(() => null)
-      if (s) out.push({ name: e.name, modified: s.mtime.toISOString() })
+      if (!e.isDirectory() || e.name.startsWith('.') || e.name === 'fonts') continue
+      const at = join(this.root, e.name), m = await fileIn(at)
+      if (m) { files.push({ name: e.name, project: null, modified: m }); continue }
+      const project = { name: e.name, files: 0, modified: (await stat(at)).mtime.toISOString() }
+      for (const f of await readdir(at, { withFileTypes: true })) {
+        if (!f.isDirectory() || f.name.startsWith('.')) continue
+        const fm = await fileIn(join(at, f.name))
+        if (!fm) continue
+        files.push({ name: `${e.name}/${f.name}`, project: e.name, modified: fm })
+        project.files++
+        if (fm > project.modified) project.modified = fm
+      }
+      projects.push(project)
     }
-    return out.sort((a, b) => b.modified.localeCompare(a.modified))
+    const latest = (a: { modified: string }, b: { modified: string }) => b.modified.localeCompare(a.modified)
+    return { files: files.sort(latest), projects: projects.sort((a, b) => a.name.localeCompare(b.name)) }
+  }
+
+  // MARK: projects
+
+  /** A folder of files, not a file. */
+  private async isProject(name: string) {
+    Store.usable(name, 'project')
+    if (name.toLowerCase() === 'fonts') throw new Error('That is not a usable project name')
+    const dir = this.dir(name)
+    if (!(await stat(dir).catch(() => null))?.isDirectory()) throw new Error(`No project called "${name}"`)
+    if (await stat(join(dir, 'project.json')).catch(() => null)) throw new Error(`"${name}" is a file, not a project`)
+  }
+  async newProject(name: string) {
+    name = name.trim()
+    Store.usable(name, 'project')
+    if (name.toLowerCase() === 'fonts') throw new Error('That is not a usable project name')
+    if (await stat(this.dir(name)).catch(() => null)) throw new Error(`"${name}" already exists`)
+    await mkdir(this.dir(name), { recursive: true })
+    return name
+  }
+  async renameProject(name: string, to: string) {
+    await this.isProject(name)
+    to = to.trim()
+    Store.usable(to, 'project')
+    if (to.toLowerCase() === 'fonts') throw new Error('That is not a usable project name')
+    const there = await stat(this.dir(to)).catch(() => null)
+    if (there && there.ino !== (await stat(this.dir(name))).ino) throw new Error(`"${to}" already exists`)
+    await this.turn(async () => {
+      await move(this.dir(name), this.dir(to))
+      const [p, leaf] = this.file ? Store.parts(this.file.name) : [null, '']
+      if (this.file && p === name) { this.file.name = Store.join(to, leaf); this.doc = { ...this.doc!, name: this.file.name }; this.rev++ }
+    })
+    return to
+  }
+  /** Only an empty one: what is in it is the person's work, and deciding about that belongs to them. */
+  async trashProject(name: string) {
+    await this.isProject(name)
+    if ((await this.list()).some(f => f.project === name)) throw new Error(`Move the files out of "${name}" first`)
+    await this.turn(() => this.bin(this.dir(name)))
+  }
+  /** Into a project, or with project null out to the top. Its name stays its own. */
+  async moveFile(name: string, project: string | null) {
+    await this.read(name)
+    // As with making a file: a project that is not there yet is made.
+    if (project && !await stat(this.dir(project.trim())).catch(() => null)) await this.newProject(project)
+    const to = await this.free(Store.join(project, Store.parts(name)[1]))
+    if (to === name) return to
+    await this.turn(async () => {
+      await move(this.dir(name), this.dir(to))
+      if (this.file?.name === name) { this.file.name = to; this.doc = { ...this.doc!, name: to }; this.rev++ }
+    })
+    return to
   }
 
   /** Put a copy of an example with the person's own files, behind them, unless they have one by that name. */
@@ -76,6 +162,9 @@ export class Store {
   // MARK: opening
 
   async create(name: string, preset?: string, duration?: number) {
+    // Making a file in a project that is not there yet makes the project.
+    const [project] = Store.parts(name.trim())
+    if (project && !await stat(this.dir(project.trim())).catch(() => null)) await this.newProject(project)
     name = await this.free(name)
     await mkdir(join(this.dir(name), 'media'), { recursive: true })
     await this.saving
@@ -172,8 +261,10 @@ export class Store {
     }))
   }
 
+  /** A new name in the same project. */
   async rename(name: string, to: string) {
-    to = await this.free(to, name)
+    if (to.includes('/')) throw new Error('That is not a usable file name')
+    to = await this.free(Store.join(Store.parts(name)[0], to), name)
     await this.turn(async () => {
       await move(this.dir(name), this.dir(to))
       if (this.file?.name === name) { this.file.name = to; this.doc = { ...this.doc!, name: to }; this.rev++ }
@@ -185,7 +276,7 @@ export class Store {
   async duplicate(name: string, as?: string): Promise<string> {
     const from = this.dir(name)
     await this.read(name)
-    if (as) as = await this.free(as)
+    if (as) as = await this.free(as.includes('/') ? as : Store.join(Store.parts(name)[0], as))
     for (let n = 1; !as; n++) as = await this.free(`${name} copy${n > 1 ? ` ${n}` : ''}`).catch(e => { if (/exists/.test(e.message)) return undefined; throw e })
     const to = this.dir(as)
     await this.turn(() => cp(from, to, { recursive: true, mode: constants.COPYFILE_FICLONE, filter: p => p !== join(from, 'exports') && !p.endsWith('.tmp') }))

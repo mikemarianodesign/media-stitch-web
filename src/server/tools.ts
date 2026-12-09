@@ -60,11 +60,11 @@ export function tools(store: Store, page: Page, settings: Settings): McpServer {
   tool('guide', `How to make good work here. Topics: ${Object.entries(TOPICS).map(([k, v]) => `${k} (${v})`).join('; ')}.`,
     { topic: z.enum(Object.keys(TOPICS) as [Topic, ...Topic[]]) }, async a => [text(await guide(a.topic))])
 
-  tool('list_files', 'List the files in the workspace, and which is open.', {}, async () =>
-    [text({ workspace: store.root, open: store.project, files: await store.list() })])
+  tool('list_files', 'List the projects and files in the workspace, and which file is open. A project is a folder of files; a file in one is named "Project/File", and that whole name is what the other tools take.', {}, async () =>
+    [text({ workspace: store.root, open: store.project, projects: await store.projects(), files: await store.list() })])
 
-  tool('new_file', 'Make a file and open it.', { name: z.string(), preset: z.enum(['9:16', '4:5', '1:1', '16:9']).optional() }, async a => {
-    await store.create(a.name, a.preset ?? settings.now.preset, settings.now.duration)
+  tool('new_file', 'Make a file and open it. Give project to make it in that project (made if it is not there yet); otherwise it goes at the top, with no project.', { name: z.string(), project: z.string().optional().describe('Such as "Pusoy Dos". Put new work for a game or brand in its project.'), preset: z.enum(['9:16', '4:5', '1:1', '16:9']).optional() }, async a => {
+    await store.create(a.project ? `${a.project}/${a.name}` : a.name, a.preset ?? settings.now.preset, settings.now.duration)
     page.show()
     return [text(describe(doc()))]
   })
@@ -82,7 +82,14 @@ export function tools(store: Store, page: Page, settings: Settings): McpServer {
     return [text(describe(doc()))]
   })
 
-  tool('rename_file', 'Rename a file.', { name: z.string(), to: z.string() }, async a => {
+  tool('move_file', 'Move a file into a project, or out of one to the top. It keeps its own name.', { name: z.string(), project: z.string().nullable().describe('The project to move it into; null for none.') }, async a => {
+    notExporting(page, a.name)
+    const to = await store.moveFile(a.name, a.project || null)
+    page.show()
+    return [text(`Moved to ${to}`)]
+  })
+
+  tool('rename_file', 'Rename a file. It stays in its project: give the new name alone.', { name: z.string(), to: z.string() }, async a => {
     notExporting(page, a.name)
     const to = await store.rename(a.name, a.to)
     page.show()

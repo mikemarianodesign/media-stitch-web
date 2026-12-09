@@ -100,6 +100,11 @@ async function manage(m: any): Promise<object | void> {
   if (m.do === 'reveal') return reveal(m.export ? store.exportPath(name, m.export) : name ? store.dir(name) : store.root)
   if (m.do === 'trashExport') return store.trashExport(name, m.export)
   if (m.do === 'trashFont') return store.trashFont(m.font)
+  if (m.do === 'move') { notExporting(page, name); const to = await store.moveFile(name, m.project || null); page.show(); return { name: to } }
+  if (m.do === 'newProject') return { name: await store.newProject(m.project) }
+  if (m.do === 'renameProject') { const to = await store.renameProject(m.project, m.to); page.show(); return { name: to } }
+  if (m.do === 'trashProject') return store.trashProject(m.project)
+  if (m.do === 'revealProject') return reveal(store.dir(m.project))
   throw new Error('Unknown request')
 }
 
@@ -120,7 +125,9 @@ const json = async (req: IncomingMessage) => JSON.parse((await body(req)).toStri
 async function handle(req: IncomingMessage, res: ServerResponse) {
   const no = refusal(req, port)
   if (no) return sendJSON(res, 403, { error: no })
-  const path = decodeURIComponent(new URL(req.url!, address).pathname)
+  const raw = new URL(req.url!, address).pathname, path = decodeURIComponent(raw)
+  // Decoded one by one, since a file in a project is named "Project/File" and arrives as one part with its slash encoded.
+  const parts = raw.split('/').map(decodeURIComponent)
   const post = req.method === 'POST'
 
   if (path === '/mcp') {
@@ -163,7 +170,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   }
   if (path === '/api/files') return sendJSON(res, 200, await store.list())
   const q = new URL(req.url!, address).searchParams
-  if (path === '/api/browse') return sendJSON(res, 200, { folder: store.root, open: store.project, files: await store.details() })
+  if (path === '/api/browse') return sendJSON(res, 200, { folder: store.root, open: store.project, files: await store.details(), projects: await store.projects() })
   if (path === '/api/doc') return sendJSON(res, 200, await store.read(q.get('name') ?? ''))
   if (path === '/api/manage' && post) return sendJSON(res, 200, await manage(await json(req)) ?? {})
   if (path === '/api/settings') { if (post) await change(await json(req)); return sendJSON(res, 200, shown()) }
@@ -209,13 +216,13 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     return sendFile(req, res, (await fonts()).find(f => f.family === family && f.weight === Number(weight))?.path ?? '')
   }
   if (path.startsWith('/media/')) {
-    const [, , project = '', file = ''] = path.split('/')
+    const [, , project = '', file = ''] = parts
     const dir = join(store.dir(project), 'media')
     return sendFile(req, res, join(dir, file), dir)
   }
-  if (path.startsWith('/thumbnails/')) return sendFile(req, res, join(store.dir(path.slice(12)), 'thumbnail.jpg'))
+  if (path.startsWith('/thumbnails/')) return sendFile(req, res, join(store.dir(parts[2] ?? ''), 'thumbnail.jpg'))
   if (path.startsWith('/exports/')) {
-    const [, , project = '', file = ''] = path.split('/')
+    const [, , project = '', file = ''] = parts
     return sendFile(req, res, store.exportPath(project, file))
   }
   const dist = join(here, 'dist')

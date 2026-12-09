@@ -19,6 +19,8 @@ test('a web page cannot drive the server', () => {
 
 test('a file name cannot leave the workspace', () => {
   const s = new Store('/tmp/x')
-  for (const bad of ['..', '.', '', 'a/b', '../x', 'a\\b']) assert.throws(() => s.dir(bad))
+  for (const bad of ['..', '.', '', '../x', 'a\\b', 'a/b/c', 'a/..', 'a/.x', '/a', 'a/']) assert.throws(() => s.dir(bad))
   assert.equal(s.dir('My Ad'), join('/tmp/x', 'My Ad'))
+  // One project deep is allowed.
+  assert.equal(s.dir('Brand/My Ad'), join('/tmp/x', 'Brand', 'My Ad'))
 })

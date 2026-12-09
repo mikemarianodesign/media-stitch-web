@@ -143,3 +143,48 @@ test('an export has a name every computer can hold', async () => {
   await s.create('A')
   assert.equal(basename(await s.writeExport('A', 'Why? 9:16/v1', Buffer.from('x'))), 'Why- 9-16-v1.mp4')
 })
+
+test('projects: files live in folders one deep, and move, rename and list with them', async () => {
+  const { s, root, names } = await make()
+  await s.create('Loose')
+  await s.newProject('Brand')
+  await s.create('Brand/Ad')
+  // A file in a project that is not there yet makes the project.
+  await s.create('Games/Reel')
+  assert.deepEqual(await names(), ['Brand/Ad', 'Games/Reel', 'Loose'])
+  assert.deepEqual((await s.projects()).map(p => [p.name, p.files]), [['Brand', 1], ['Games', 1]])
+  assert.equal((await s.list()).find(f => f.name === 'Brand/Ad')!.project, 'Brand')
+  assert.ok(await saved(root, join('Brand', 'Ad')))
+
+  // Renaming keeps a file in its project; a slash in the new name is refused.
+  await s.rename('Brand/Ad', 'Launch')
+  await assert.rejects(s.rename('Brand/Launch', 'Games/Launch'))
+  // Moving in and out keeps the name; the open file follows.
+  await s.open('Loose')
+  await s.moveFile('Loose', 'Brand')
+  assert.equal(s.project, 'Brand/Loose')
+  await s.moveFile('Brand/Launch', null)
+  assert.deepEqual(await names(), ['Brand/Loose', 'Games/Reel', 'Launch'])
+  await assert.rejects(s.moveFile('Launch', 'Games/x'))
+  await assert.rejects(s.moveFile('Nothing', 'Games'), /No file/)
+  await s.create('Games/Launch')
+  await assert.rejects(s.moveFile('Launch', 'Games'), /already exists/)
+
+  // A duplicate stays beside the original.
+  assert.equal(await s.duplicate('Games/Reel'), 'Games/Reel copy')
+
+  // Renaming a project carries the open file's name with it.
+  await s.open('Brand/Loose')
+  await s.renameProject('Brand', 'Studio')
+  assert.equal(s.project, 'Studio/Loose')
+  assert.equal(s.doc!.name, 'Studio/Loose')
+
+  // Only an empty project goes to the bin; a project is never taken for a file or the reverse.
+  await assert.rejects(s.trashProject('Studio'), /Move the files out/)
+  await s.moveFile('Studio/Loose', null)
+  await s.trashProject('Studio')
+  assert.deepEqual((await s.projects()).map(p => p.name), ['Games'])
+  await assert.rejects(s.newProject('Launch'), /already exists/)
+  await assert.rejects(s.create('Launch/x'), /is a file/)
+  await assert.rejects(s.newProject('fonts'))
+})
