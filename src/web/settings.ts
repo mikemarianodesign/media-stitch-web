@@ -6,7 +6,7 @@ import { iconButton } from './icons.ts'
 import { post } from './state.ts'
 import { $, ago, attempt, bin, button, el, finder, toast } from './ui.ts'
 
-interface Settings { folder: string; fixed: boolean; agents: boolean; preset: string; duration: number; agentAt: number }
+interface Settings { folder: string; fixed: boolean; agents: boolean; preset: string; duration: number; agentAt: number; started: number; restartable: boolean; updated: boolean }
 
 const panel = $<HTMLDialogElement>('settings'), inside = $('settingsbody')
 let loadFonts: () => Promise<Font[]>
@@ -17,6 +17,8 @@ export function startSettings(fonts: () => Promise<Font[]>) {
   for (const b of document.querySelectorAll<HTMLElement>('[data-settings]')) b.onclick = () => showSettings(b.dataset.settings!)
   $('closesettings').onclick = () => panel.close()
   panel.addEventListener('close', () => { if (panel.contains($('toast'))) (document.querySelector('dialog[open]') ?? $('stage')).append($('toast')) })
+  // Said once a load: newer code is on disk than the server running it.
+  fetch('/api/settings').then(r => r.json()).then((s: Settings) => { if (s.updated) toast(s.restartable ? 'Media Stitch Web was updated. Restart it in Settings.' : 'Media Stitch Web was updated. Restart it in the terminal.', true) }).catch(() => {})
   const pick = $<HTMLInputElement>('pickfont')
   pick.onchange = () => { if (pick.files?.length) addFonts([...pick.files]).finally(() => { pick.value = '' }) }
 }
@@ -50,7 +52,7 @@ async function draw() {
   now = await (await fetch('/api/settings')).json()
   const fonts = (await (await fetch('/api/fonts')).json() as Font[]).filter(f => f.file)
   const scroll = inside.scrollTop
-  inside.replaceChildren(folder(), agents(), newFiles(), fontList(fonts))
+  inside.replaceChildren(...(now.updated ? [app()] : []), folder(), agents(), newFiles(), fontList(fonts), ...(now.updated ? [] : [app()]))
   inside.scrollTop = scroll
 }
 
@@ -77,6 +79,26 @@ function agents() {
   return part('agents', 'Agents', now.agentAt ? `Last used ${ago(now.agentAt)}.` : 'No agent has connected since the app was started.',
     row('Let agents on this computer make and edit files', on),
     ...(now.agents ? [copy('Claude Code: paste this in a terminal', `claude mcp add --transport http --scope user media-stitch-web ${address}`), copy('Cursor, VS Code and others: add this as an HTTP MCP server', address)] : []))
+}
+
+/** Restarting picks up new code. While there is some it comes first; otherwise it waits at the bottom. */
+function app() {
+  const note = now.updated ? 'Updated since it started. Restart to use the new version.' : `Running since ${ago(now.started)}.`
+  if (!now.restartable) return part('app', 'Media Stitch Web', `${note} It was started without npm start, so restart it in the terminal: press Ctrl-C, then run npm start.`)
+  const go = button('Restart', 'restart_alt', () => attempt(async () => {
+    go.disabled = true
+    try { await post('/api/restart') } catch (e) { go.disabled = false; throw e }
+    toast('Restarting…', true)
+    // Back when the server answers as a new one; reloading then brings the new page too.
+    for (let i = 0; i < 240; i++) {
+      await new Promise(r => setTimeout(r, 500))
+      const s: Settings | null = await fetch('/api/settings').then(r => r.ok ? r.json() : null).catch(() => null)
+      if (s && s.started !== now.started) return location.reload()
+    }
+    toast('It did not come back. Look at the terminal it was started in.', true)
+  }))
+  if (now.updated) go.classList.add('primary')
+  return part('app', 'Media Stitch Web', note, go)
 }
 
 function newFiles() {

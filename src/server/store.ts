@@ -34,6 +34,8 @@ export class Store {
   constructor(root: string, bin = (path: string) => moveToTrash(path, { glob: false })) { this.root = root; this.bin = bin }
 
   get project(): string | null { return this.file?.name ?? null }
+  /** Once every save asked for so far has landed. */
+  settle() { return this.saving }
 
   dir(name: string) {
     // A name is user input on its way to a path: one folder deep at most, and nothing that climbs out.

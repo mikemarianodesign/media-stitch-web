@@ -140,7 +140,7 @@ Start `claude` and type:
 
 It appears in the browser as it's made. When you like it, press **Export** and choose a video or a picture. It's saved in `Media Stitch Web`, in your home folder.
 
-Next time, you only need `npm start`.
+Next time, you only need `npm start`. After you update it (`git pull`), the app says so; press **Restart** in Settings to switch to the new version without going back to the terminal.
 
 ### Take them apart
 

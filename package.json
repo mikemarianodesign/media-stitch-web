@@ -9,7 +9,7 @@
     "node": ">=22.18"
   },
   "scripts": {
-    "start": "vite build --logLevel warn && node src/server/main.ts",
+    "start": "node src/server/run.ts",
     "serve": "node src/server/main.ts",
     "build": "vite build",
     "check": "tsc --noEmit",

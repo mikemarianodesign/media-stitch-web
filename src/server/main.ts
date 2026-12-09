@@ -14,6 +14,7 @@ import { mask } from './model.ts'
 import { Page } from './page.ts'
 import { Settings, typedFolder } from './settings.ts'
 import { Store } from './store.ts'
+import { changedSince, RESTART } from './restart.ts'
 import { notExporting, place, tools } from './tools.ts'
 
 const port = Number(process.env.PORT ?? 47614)
@@ -109,7 +110,20 @@ async function manage(m: any): Promise<object | void> {
 }
 
 let agentAt = 0
-const shown = () => ({ ...settings.now, folder: store.root, fixed: !!given, agentAt })
+const started = Date.now(), restartable = !!process.env.MSW_RESTARTABLE
+const shown = async () => ({ ...settings.now, folder: store.root, fixed: !!given, agentAt, started, restartable, updated: await changedSince(here, started) })
+
+/** Saves what is being saved, lets go of the port, and leaves for the launcher to start the server again. */
+async function restart() {
+  if (!restartable) throw new Error('Started without npm start, so it has to be restarted from the terminal')
+  notExporting(page)
+  await store.settle()
+  setTimeout(() => {
+    server.close(() => process.exit(RESTART))
+    // The page's event stream would hold the port open.
+    server.closeAllConnections()
+  }, 100)
+}
 async function change(m: any) {
   if (typeof m.folder === 'string') {
     if (given) throw new Error('The folder was given when the app was started')
@@ -173,7 +187,8 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   if (path === '/api/browse') return sendJSON(res, 200, { folder: store.root, open: store.project, files: await store.details(), projects: await store.projects() })
   if (path === '/api/doc') return sendJSON(res, 200, await store.read(q.get('name') ?? ''))
   if (path === '/api/manage' && post) return sendJSON(res, 200, await manage(await json(req)) ?? {})
-  if (path === '/api/settings') { if (post) await change(await json(req)); return sendJSON(res, 200, shown()) }
+  if (path === '/api/settings') { if (post) await change(await json(req)); return sendJSON(res, 200, await shown()) }
+  if (path === '/api/restart' && post) { await restart(); return sendJSON(res, 200, {}) }
   if (path === '/api/pick' && post) return sendJSON(res, 200, { folder: await pickFolder() })
   if (path === '/api/google' && post) { await fetchFont(store.root, (await json(req)).family); return sendJSON(res, 200, {}) }
   if (path === '/api/fonts' && post) { await store.addFont(basename(q.get('name') ?? ''), await body(req, 2 ** 26)); return sendJSON(res, 200, {}) }
