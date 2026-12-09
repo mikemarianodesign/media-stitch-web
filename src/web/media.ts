@@ -4,6 +4,7 @@ import type { Image } from 'canvaskit-wasm'
 import { ALL_FORMATS, CanvasSink, Input, UrlSource, type InputVideoTrack } from 'mediabunny'
 import { FPS, ancestors, shownMedia, isVisible, layerEnd, pictureTime, type Board, type Layer } from '../core/model.ts'
 import type { Assets, Renderer } from '../render/skia.ts'
+import { premultipliedImage } from '../render/pixels.ts'
 
 type Frame = HTMLCanvasElement | OffscreenCanvas
 const url = (file: string, project: string) => `/media/${encodeURIComponent(project)}/${encodeURIComponent(file)}`
@@ -38,16 +39,9 @@ export class Media {
     if (!p) {
       p = (async () => {
         const el = await element(url(file, this.project))
-        let source: CanvasImageSource = el
-        if (file.toLowerCase().endsWith('.svg')) {
-          // A vector is drawn large first, or it is drawn at its tiny declared size and goes soft.
-          const k = 2048 / Math.max(el.naturalWidth, el.naturalHeight)
-          const c = document.createElement('canvas')
-          c.width = el.naturalWidth * k; c.height = el.naturalHeight * k
-          c.getContext('2d')!.drawImage(el, 0, 0, c.width, c.height)
-          source = c
-        }
-        const img = this.renderer.ck.MakeImageFromCanvasImageSource(source)
+        // A vector is drawn large first, or it is drawn at its tiny declared size and goes soft.
+        const k = file.toLowerCase().endsWith('.svg') ? 2048 / Math.max(el.naturalWidth, el.naturalHeight) : 1
+        const img = this.pixels(el, el.naturalWidth * k, el.naturalHeight * k)
         this.loaded.set(file, img)
         return img
       })()
@@ -90,10 +84,16 @@ export class Media {
   /** An SVG drawn at as many pixels as an export needs, rather than the 2048 the canvas uses. Not kept: it is for one export. */
   async sharp(file: string, longSide: number): Promise<Image> {
     const el = await element(url(file, this.project)), k = longSide / Math.max(el.naturalWidth, el.naturalHeight)
+    return this.pixels(el, el.naturalWidth * k, el.naturalHeight * k)
+  }
+  /** Drawn at this size and handed over premultiplied: see `premultipliedImage`. */
+  private pixels(el: HTMLImageElement, width: number, height: number): Image {
+    const w = Math.max(1, Math.round(width)), h = Math.max(1, Math.round(height))
     const c = document.createElement('canvas')
-    c.width = Math.max(1, Math.round(el.naturalWidth * k)); c.height = Math.max(1, Math.round(el.naturalHeight * k))
-    c.getContext('2d')!.drawImage(el, 0, 0, c.width, c.height)
-    return this.renderer.ck.MakeImageFromCanvasImageSource(c)
+    c.width = w; c.height = h
+    const g = c.getContext('2d', { willReadFrequently: true })!
+    g.drawImage(el, 0, 0, w, h)
+    return premultipliedImage(this.renderer.ck, g.getImageData(0, 0, w, h).data, w, h)
   }
   /** A picture file's own size in pixels: for an SVG, the size it declares. */
   async natural(file: string): Promise<[number, number]> {
