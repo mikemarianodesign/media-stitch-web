@@ -23,8 +23,8 @@ import { startPanes } from './panes.ts'
 import { alike, app, arrived, board, change, changed, chosen, chosenTops, playhead, playheads, commit, doc, measureWith, now, onChange, post, remeasure, seen, select, selected, within } from './state.ts'
 import { follow, startTimeline, timeline } from './timeline.ts'
 import { addFonts, isFont, showSettings, startSettings } from './settings.ts'
-import { filesChanged, showFiles, startFiles } from './files.ts'
-import { $, attempt, menu, toast, topmost } from './ui.ts'
+import { filesChanged, newFileProject, showFiles, startFiles } from './files.ts'
+import { $, attempt, el, menu, toast, topmost } from './ui.ts'
 
 const ck: CanvasKit = await CanvasKitInit({ locateFile: () => wasm })
 const renderer = new Renderer(ck)
@@ -319,9 +319,14 @@ function tools() {
 }
 
 async function files() {
-  const list: { name: string }[] = await (await fetch('/api/files')).json()
-  const s = $<HTMLSelectElement>('files')
-  s.replaceChildren(...list.map(f => new Option(f.name, f.name)))
+  const list: { name: string; project: string | null }[] = await (await fetch('/api/files')).json()
+  const s = $<HTMLSelectElement>('files'), loose = list.filter(f => !f.project), groups = new Map<string, HTMLOptGroupElement>()
+  // A file in a project is listed under it, by its own name.
+  for (const f of list.filter(f => f.project)) {
+    if (!groups.has(f.project!)) groups.set(f.project!, el('optgroup', { label: f.project! }))
+    groups.get(f.project!)!.append(new Option(f.name.slice(f.project!.length + 1), f.name))
+  }
+  s.replaceChildren(...loose.map(f => new Option(f.name, f.name)), ...[...groups.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, g]) => g))
   s.value = app.project
 }
 $('files').onpointerdown = files
@@ -334,7 +339,8 @@ for (const b of document.querySelectorAll<HTMLElement>('[data-new]')) b.onclick 
 }
 $('newfile').addEventListener('close', () => {
   const d = $<HTMLDialogElement>('newfile'), f = new FormData(d.querySelector('form')!)
-  if (d.returnValue === 'ok') post('/api/new', Object.fromEntries(f)).catch(e => toast(e.message))
+  const project = newFileProject(), name = String(f.get('name') ?? '')
+  if (d.returnValue === 'ok') post('/api/new', { ...Object.fromEntries(f), name: project ? `${project}/${name}` : name }).catch(e => toast(e.message))
   d.returnValue = ''
 })
 
@@ -649,7 +655,7 @@ events.onmessage = e => {
       app.project = m.project; app.boardID = ''; app.time = 0; app.selection = new Set(); app.key = null; app.cropping = null; app.recording = false
       media.open(m.project)
       frames = new Map(); held.clear(); playheads.clear()
-      document.title = m.project || 'Media Stitch Web'
+      document.title = m.project ? m.project.slice(m.project.indexOf('/') + 1) : 'Media Stitch Web'
       files()
     }
     document.body.classList.toggle('nofile', !m.doc)
