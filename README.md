@@ -90,6 +90,7 @@
 - Change layers on many boards at once, such as the size of every title
 - MP4 video at 30 frames a second, with sound
 - PNG or JPEG of any moment
+- Export selected layers on their own, each a file named after the layer: cropped, on a transparent background, at a scale or an exact width in pixels. Logos in SVG stay sharp at any size, and their SVG can be saved beside the PNG
 - Files are plain folders, so they work with Git, iCloud and Dropbox
 
 ## Made with it
@@ -293,9 +294,13 @@ On Windows and Linux, use Ctrl for ⌘, Alt for ⌥ and Shift for ⇧.
 
 ![The Files screen, with a picture of each file](docs/files.jpg)
 
-Press the grid button at the top left, or ⌘O. Click a file to open it. Its **⋮** menu has the rest: rename, duplicate, show in Finder, exports, and delete, which moves it to the Trash so you can get it back.
+Press the grid button at the top left, or ⌘O. Click a file to open it. Its **⋮** menu has the rest: rename, duplicate, move to a project, show in Finder, exports, and delete, which moves it to the Trash so you can get it back.
 
-Files are saved as you work, in `Media Stitch Web` in your home folder. **They aren't backed up or shared** unless you put them somewhere that is: the gear button opens **Settings**, where you can pick a folder in iCloud Drive, Dropbox or a Git repository.
+**Projects** keep a game's, an app's or a brand's files together. Press **New project**, then drag files onto it, or use **Move to…** on a file's menu. A project is a real folder, so it's the same in Finder. Your agent knows about them too, and makes new work in the right one.
+
+Files are saved as you work, in `Media Stitch Web` in your home folder.
+
+**Back them up in one click.** Until they're in a cloud folder, **Settings** says they're only on this computer, with a button for each one it finds: iCloud Drive, Google Drive, Dropbox or OneDrive. The files are copied there, checked, and the app carries on from the new place; the old folder goes to the Trash. If the cloud later frees up space by taking files off the computer, their cards say they're downloading and open once they're back. On a Mac, right-click the folder and choose **Keep Downloaded** to keep everything on the computer.
 
 Settings also has the default shape for new files, your fonts, and a switch to keep agents out.
 
@@ -325,6 +330,7 @@ Settings also has the default shape for new files, your fonts, and a switch to k
 | The agent can't connect | Check that `npm start` is still running, and that agents are on in Settings. In Claude Code, type `/mcp` to reconnect. |
 | "Port 47614 is taken" | It's probably already running. Look for the tab. |
 | "This browser cannot encode video" | Use Chrome or Edge. |
+| A file says it's downloading | iCloud or another cloud took it off the computer to save space. It comes back by itself in a moment. |
 
 ## Not here yet
 
