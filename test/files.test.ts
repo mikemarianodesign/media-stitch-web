@@ -230,3 +230,27 @@ test('moving the files folder copies, checks, carries on there, and bins the old
   await assert.rejects(s.relocate(join(cloud, 'nowhere')), /There is no folder/)
   assert.equal(s.root, to)
 })
+
+test('a file the cloud has offloaded is fetched, never read while listing, and opens once it is back', async () => {
+  const top = await mkdtemp(join(tmpdir(), 'msw-')), root = join(top, 'files'), away = new Set<string>(), fetched: string[] = []
+  const s = new Store(root, async () => {}, {
+    away: async p => away.has(p),
+    // The cloud brings it back a moment later.
+    fetch: dir => { fetched.push(dir); setTimeout(() => { for (const p of [...away]) if (p.startsWith(dir)) away.delete(p) }, 300) },
+  })
+  await s.create('Brand/Logo')
+  await s.create('Here')
+  const dir = join(root, 'Brand', 'Logo')
+  await mkdir(join(dir, 'media'), { recursive: true }); await writeFile(join(dir, 'media', 'a.png'), 'x')
+  // Listing reads what it is from project.json; an offloaded one is not read, and says where it is coming from.
+  away.add(join(dir, 'project.json'))
+  const listed = await s.details(), logo = listed.find(f => f.name === 'Brand/Logo')! as any
+  assert.equal(logo.downloading, 'the cloud')
+  assert.equal(listed.find(f => f.name === 'Here')!.width, 1080)
+  assert.deepEqual(fetched, [dir])
+  // Opening waits for all of it, its pictures included.
+  away.add(join(dir, 'media', 'a.png'))
+  await s.open('Brand/Logo')
+  assert.equal(s.project, 'Brand/Logo')
+  assert.equal(away.size, 0)
+})

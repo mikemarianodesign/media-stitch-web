@@ -35,8 +35,8 @@ if (!given && !settings.now.welcomed)
     await settings.set({ welcomed: true })
   })().catch(e => console.error(`Could not add the example: ${e.message}`))
 
-const last = (await store.list().catch(e => { console.error(`Cannot use ${store.root}: ${e.message}`); return [] }))[0]
-if (last) await store.open(last.name).catch(e => console.error(`Could not open ${last.name}: ${e.message}`))
+await store.openLatest().catch(e => console.error(`Cannot use ${store.root}: ${e.message}`))
+
 
 // MARK: fonts. Bundled ones, plus any .ttf or .otf in <workspace>/fonts, named by file: "My Font.ttf".
 

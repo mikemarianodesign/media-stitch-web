@@ -36,6 +36,7 @@ body.notimeline { grid-template-rows: 48px minmax(0, 1fr) 45px } body.notimeline
 #layerlist { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; position: relative; padding-bottom: 20px; user-select: none } #layerlist p { margin: 8px 14px; color: var(--dim) }
 #inspector p.about { margin: 0 0 8px; color: var(--dim); font-size: 12px }
 .backup { margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: #e5a50014; border: 1px solid #e5a50055 } .backup.safe { background: none; border-color: var(--line) } .backup p { margin: 0 0 8px } .backup.safe p { margin: 0 } .backup .line { flex-wrap: wrap; gap: 6px }
+@keyframes coming { 50% { opacity: 0.35 } } .thumb.coming .icon { animation: coming 1.4s ease-in-out infinite }
 .layer { display: flex; align-items: center; height: 30px; padding-right: 6px; touch-action: none } .layer .name { flex: 1; color: var(--text) } .layer .name .icon { color: var(--dim) }
 .layer.away .name { opacity: .5 } .layer.off .name { opacity: .35 } .layer:hover { background: #ffffff0d } .layer.on { background: #36b5a538 } .layer.on .name { opacity: 1 }
 .layer:hover .toggle { opacity: 1 }

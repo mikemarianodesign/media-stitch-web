@@ -10,7 +10,7 @@ import moveToTrash from 'trash'
 import { isMediaName } from '../core/edits.ts'
 import { decode, newDoc, type Doc } from '../core/model.ts'
 import { move } from './move.ts'
-import { within } from './clouds.ts'
+import { backedUpIn, clouds, offload, within, type Offload } from './clouds.ts'
 
 const KINDS: Record<string, 'image' | 'video' | 'audio'> = {
   '.png': 'image', '.jpg': 'image', '.jpeg': 'image', '.webp': 'image', '.gif': 'image', '.svg': 'image',
@@ -32,7 +32,18 @@ export class Store {
   private saving: Promise<unknown> = Promise.resolve()
   private bin: (path: string) => Promise<void>
 
-  constructor(root: string, bin = (path: string) => moveToTrash(path, { glob: false })) { this.root = root; this.bin = bin }
+  private cloud: Offload
+
+  constructor(root: string, bin = (path: string) => moveToTrash(path, { glob: false }), cloud = offload) { this.root = root; this.bin = bin; this.cloud = cloud }
+
+  /** A file's own parts the cloud has taken off this computer: what it is and its pictures, not its exports. */
+  private async away(name: string, all = true): Promise<boolean> {
+    const dir = this.dir(name), checks = [join(dir, 'project.json')]
+    if (all) checks.push(join(dir, 'thumbnail.jpg'), ...(await readdir(join(dir, 'media')).catch(() => [])).map(f => join(dir, 'media', f)))
+    for (const p of checks) if (await this.cloud.away(p)) return true
+    return false
+  }
+  private async whereFrom() { return backedUpIn(this.root, await clouds())?.name ?? 'the cloud' }
 
   get project(): string | null { return this.file?.name ?? null }
   /** Once every save asked for so far has landed. */
@@ -175,7 +186,16 @@ export class Store {
     await this.save()
   }
 
-  async open(name: string) {
+  /** `patience` is how long to wait for a file the cloud has offloaded: none at startup, where another will do. */
+  async open(name: string, patience = 30_000) {
+    // A file the cloud has offloaded is fetched first, all of it, rather than opened with its pictures missing.
+    if (await this.away(name)) {
+      this.cloud.fetch(this.dir(name))
+      for (const end = Date.now() + patience; await this.away(name);) {
+        if (Date.now() > end) throw new Error(`"${Store.parts(name)[1]}" is still downloading from ${await this.whereFrom()}. Try again in a moment.`)
+        await new Promise(r => setTimeout(r, 500))
+      }
+    }
     const doc = await this.read(name)
     await this.saving
     this.hold(name, doc)
@@ -202,8 +222,13 @@ export class Store {
     await this.saving
     this.hold(null, null)
     this.root = root
-    const last = (await this.list())[0]
-    if (last) await this.open(last.name).catch(() => {})
+    await this.openLatest()
+  }
+
+  /** The newest file that is on this computer, rather than waiting on one the cloud has to send back. */
+  async openLatest() {
+    for (const f of await this.list()) if (await this.open(f.name, 0).then(() => true, () => false)) return f.name
+    return null
   }
 
   /** Move every file to a folder inside `to`, then work from there. Copied, checked, and only then is the old folder
@@ -277,7 +302,13 @@ export class Store {
   async details() {
     const trouble = { width: 0, height: 0, duration: 0, unused: 0 }
     return Promise.all((await this.list()).map(async f => {
-      const dir = this.dir(f.name), thumb = await stat(join(dir, 'thumbnail.jpg')).catch(() => null)
+      const dir = this.dir(f.name)
+      // Reading an offloaded file would wait for it. Its card says so instead, and the download starts.
+      if (await this.away(f.name, false) || await this.cloud.away(join(dir, 'thumbnail.jpg'))) {
+        this.cloud.fetch(dir)
+        return { ...f, ...trouble, size: 0, exports: [], thumbnail: null, downloading: await this.whereFrom() }
+      }
+      const thumb = await stat(join(dir, 'thumbnail.jpg')).catch(() => null)
       const b = await this.read(f.name).then(d => d.boards[0]!).catch(() => null)
       const parts = ['', 'media', 'exports'], found = await Promise.all(parts.map(p => inside(join(dir, p))))
       return {

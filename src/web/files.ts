@@ -7,10 +7,10 @@ import { $, ago, ask, attempt, bin, confirm, el, finder, menu, size, toast } fro
 
 interface Export { name: string; size: number; modified: string }
 interface Project { name: string; files: number; modified: string }
-interface File { name: string; project: string | null; modified: string; width: number; height: number; duration: number; size: number; unused: number; exports: Export[]; thumbnail: number | null }
+interface File { name: string; project: string | null; modified: string; width: number; height: number; duration: number; size: number; unused: number; exports: Export[]; thumbnail: number | null; downloading?: string }
 
 const screen = $<HTMLDialogElement>('browser'), grid = $('filegrid'), find = $<HTMLInputElement>('findfile')
-let files: File[] = [], projects: Project[] = []
+let files: File[] = [], projects: Project[] = [], again: ReturnType<typeof setTimeout> | undefined
 /** The project being looked in; null at the top. */
 let here: string | null = null
 /** What a new file is made in: the project on screen, or else the one the open file is in. */
@@ -90,6 +90,9 @@ async function refresh() {
     files = r.files; projects = r.projects
     if (here && !projects.some(p => p.name === here)) here = null
     draw()
+    // A file coming back from the cloud is looked for again until it is here.
+    clearTimeout(again)
+    if (files.some(f => f.downloading)) again = setTimeout(() => { if (screen.open) refresh() }, 3000)
     // Pictures that are missing, or from before the last change. Drawn here, and kept.
     for (const f of files.filter(f => f.thumbnail === null && f.width)) {
       if (mine !== asked || !screen.open) return
@@ -173,11 +176,11 @@ function moveMenu(f: File, under: HTMLElement) {
 
 function make(f: File): HTMLElement {
   const shape = Object.entries(PRESETS).find(([, [w, h]]) => w === f.width && h === f.height)?.[0] ?? `${f.width}×${f.height}`
-  const thumb = el('span', { className: 'thumb' }, f.thumbnail === null ? icon('movie') : image(f))
-  const facts = [f.width ? `${shape} · ${Math.round(f.duration * 10) / 10} s · ${size(f.size)}` : 'Cannot be read', `Edited ${ago(f.modified)}`]
+  const thumb = el('span', { className: f.downloading ? 'thumb coming' : 'thumb' }, f.downloading ? icon('download') : f.thumbnail === null ? icon('movie') : image(f))
+  const facts = [f.downloading ? `Downloading from ${f.downloading}…` : f.width ? `${shape} · ${Math.round(f.duration * 10) / 10} s · ${size(f.size)}` : 'Cannot be read', `Edited ${ago(f.modified)}`]
   // Found from anywhere, a file says which project it is in.
   if (f.project && f.project !== here) facts.unshift(f.project)
-  const go = el('button', { className: 'open', type: 'button', disabled: !f.width, onclick: () => open(f) }, thumb, el('b', { textContent: leaf(f.name) }), ...facts.map(t => el('small', { textContent: t })))
+  const go = el('button', { className: 'open', type: 'button', disabled: !f.width && !f.downloading, onclick: () => open(f) }, thumb, el('b', { textContent: leaf(f.name) }), ...facts.map(t => el('small', { textContent: t })))
   const more = iconButton('more_vert', `More for ${leaf(f.name)}`, () => options(f, more))
   more.ariaHasPopup = 'menu'
   const c = el('div', { className: f.name === app.project ? 'card current' : 'card' }, go, more)
@@ -192,6 +195,7 @@ function make(f: File): HTMLElement {
 
 function open(f: File) {
   if (f.name === app.project) return screen.close()
+  if (f.downloading) toast(`Downloading ${leaf(f.name)} from ${f.downloading}…`, true)
   attempt(() => post('/api/open', { name: f.name }))
 }
 
