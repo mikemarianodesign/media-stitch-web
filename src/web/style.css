@@ -120,6 +120,7 @@ menu { display: flex; justify-content: flex-end; gap: 8px; padding: 0; margin: 1
 body.hand #stage, body.hand #stage * { cursor: grab !important; }
 body.panning #stage, body.panning #stage * { cursor: grabbing !important; }
 
+dialog.layerexport { width: 380px } .layerexport label { grid-template-columns: 96px 1fr } .layerexport label.check { display: flex; gap: 8px } .layerexport label[hidden] { display: none }
 dialog p { margin: 0 0 12px; color: var(--dim) } dialog form > input { width: 100% } dialog.wide { width: 480px }
 button.danger { background: #d5483f; color: #fff } button.danger:hover { background: #e2594f }
 dialog #toast { position: fixed; bottom: 24px; left: 50%; translate: -50% } dialog.player { width: auto; max-width: none; padding: 0; background: #000; overflow: hidden } .player :is(video, img) { display: block; max-width: 90vw; max-height: 88vh; outline: none }

@@ -9,7 +9,9 @@ import type { Store } from './store.ts'
 export const FORMATS = ['mp4', 'png', 'jpg'] as const
 export interface Output { name?: string; format?: (typeof FORMATS)[number]; time?: number; scale?: number; asMixed?: boolean }
 export interface Heard { music: { beat: Beat; beats: number[]; bars: boolean } | null; peak: number; at: number; levels: (number | null)[] }
-interface Job { id: string; path?: string; said?: string; error?: string; done: Promise<unknown> }
+interface Job { id: string; path?: string; paths?: string[]; said?: string; error?: string; done: Promise<unknown> }
+/** Layers exported on their own: a scale or a width in pixels, room round each, and an SVG's own file beside its picture. */
+export interface LayersOut { format?: 'png' | 'jpg'; time?: number; scale?: number; width?: number; padding?: number; svg?: boolean }
 
 export class Page {
   private tabs: ServerResponse[] = []
@@ -97,6 +99,39 @@ export class Page {
       .then(async data => { job.path = await this.store.writeExport(project, name, data, format, !!o.name); if (format === 'mp4') this.made.set(job.path, made(board)) })
       .catch(e => { job.error = e.message })
       .finally(() => { this.exporting.splice(this.exporting.indexOf(project), 1) })
+    this.exporting.push(project)
+    this.jobs.set(job.id, job)
+    return job.id
+  }
+
+  /** Each layer as its own picture, named after it, in the file's exports. */
+  exportLayers(doc: Doc, project: string, board: Board, ids: string[], o: LayersOut = {}): string {
+    const format = o.format ?? 'png', time = Math.min(o.time ?? board.duration, board.duration)
+    if (format !== 'png' && format !== 'jpg') throw new Error('format: png or jpg')
+    if (o.scale !== undefined && !(o.scale > 0)) throw new Error('scale has to be more than 0')
+    if (o.width !== undefined && !(o.width >= 1)) throw new Error('width is in pixels')
+    const layers = ids.map(id => {
+      const l = board.layers.find(l => l.id === id) ?? board.layers.find(l => l.name === id)
+      if (!l) throw new Error(`No layer ${id} on ${board.name}`)
+      return l
+    })
+    if (!layers.length) throw new Error('Choose at least one layer')
+    const job: Job = { id: newID(), done: Promise.resolve(), paths: [] }
+    job.done = (async () => {
+      const notes: string[] = [], taken = new Map<string, number>()
+      for (const l of layers) {
+        // Two layers with one name would write over each other.
+        const n = (taken.get(l.name) ?? 0) + 1, name = n > 1 ? `${l.name} ${n}` : l.name
+        taken.set(l.name, n)
+        const r = await this.ask({ kind: 'layer', doc, board: board.id, layer: l.id, format, time, scale: o.scale, width: o.width, padding: o.padding }, 600)
+        job.paths!.push(await this.store.writeExport(project, name, Buffer.from(r.data, 'base64'), format))
+        notes.push(...r.notes)
+        if (o.svg && l.type === 'image' && l.media?.toLowerCase().endsWith('.svg') && !(l.cutoutOn && l.cutout))
+          job.paths!.push(await this.store.writeExport(project, name, await this.store.mediaBytes(project, l.media), 'svg'))
+      }
+      job.path = job.paths![0]
+      job.said = [`Saved ${job.paths!.length} file${job.paths!.length === 1 ? '' : 's'}:`, ...job.paths!, ...notes].join('\n')
+    })().catch(e => { job.error = e.message }).finally(() => { this.exporting.splice(this.exporting.indexOf(project), 1) })
     this.exporting.push(project)
     this.jobs.set(job.id, job)
     return job.id

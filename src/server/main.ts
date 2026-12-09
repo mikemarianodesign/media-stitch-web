@@ -211,6 +211,10 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   if (path === '/api/export' && post) {
     if (!store.doc) return sendJSON(res, 400, { error: 'No file is open' })
     const m = await json(req)
+    if (Array.isArray(m.layers)) {
+      const j = await page.wait(page.exportLayers(store.doc, store.project!, board(store.doc, m.board), m.layers.map(String), { format: m.format, time: m.time, scale: m.scale, width: m.width, padding: m.padding, svg: !!m.svg }), 3600)
+      return sendJSON(res, 200, { path: j.path, paths: j.paths, said: j.said, error: j.error })
+    }
     const j = await page.wait(page.export(store.doc, store.project!, board(store.doc, m.board), { format: m.format, time: m.time }), 3600)
     return sendJSON(res, 200, { path: j.path, error: j.error })
   }

@@ -380,6 +380,12 @@ export class Store {
   }
 
   /** `keep`: never over one already there. */
+  /** A file of a project's own pictures, to export as it is. */
+  mediaBytes(project: string, file: string) {
+    if (/[/\\]|^\.\.?$/.test(file)) throw new Error('Not a media file')
+    return readFile(join(this.dir(project), 'media', file))
+  }
+
   async writeExport(project: string, name: string, data: Uint8Array, format = 'mp4', keep = false) {
     const dir = join(this.dir(project), 'exports')
     await mkdir(dir, { recursive: true })

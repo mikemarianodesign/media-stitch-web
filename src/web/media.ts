@@ -87,6 +87,20 @@ export class Media {
     await Promise.all(board.layers.filter(l => l.type === 'image' && l.media).map(l => this.loadImage(shownMedia(l)!).catch(() => {})))
   }
 
+  /** An SVG drawn at as many pixels as an export needs, rather than the 2048 the canvas uses. Not kept: it is for one export. */
+  async sharp(file: string, longSide: number): Promise<Image> {
+    const el = await element(url(file, this.project)), k = longSide / Math.max(el.naturalWidth, el.naturalHeight)
+    const c = document.createElement('canvas')
+    c.width = Math.max(1, Math.round(el.naturalWidth * k)); c.height = Math.max(1, Math.round(el.naturalHeight * k))
+    c.getContext('2d')!.drawImage(el, 0, 0, c.width, c.height)
+    return this.renderer.ck.MakeImageFromCanvasImageSource(c)
+  }
+  /** A picture file's own size in pixels: for an SVG, the size it declares. */
+  async natural(file: string): Promise<[number, number]> {
+    const el = await element(url(file, this.project))
+    return [el.naturalWidth, el.naturalHeight]
+  }
+
   assets(frames: Map<string, Frame>): Assets {
     return { image: l => this.loaded.get(shownMedia(l) ?? '') ?? this.loaded.get(l.media ?? ''), frame: l => frames.get(l.id) }
   }

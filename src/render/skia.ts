@@ -39,18 +39,20 @@ export class Renderer {
     this.sizes.clear()
   }
 
-  /** `scale` is pixels per board point; `at` is where the board's corner goes, on a surface that shows more than the board; `over` leaves what is on it already. */
-  drawBoard(surface: Surface, board: Board, t: number, assets: Assets, scale: number, cropping?: string | null, at?: [number, number], over = false) {
+  /** `scale` is pixels per board point; `at` is where the board's corner goes, on a surface that shows more than the board; `over` leaves what is on it already; `bare` draws no background, for a layer exported on its own. */
+  drawBoard(surface: Surface, board: Board, t: number, assets: Assets, scale: number, cropping?: string | null, at?: [number, number], over = false, bare = false) {
     const s = new Scope()
     const canvas = surface.getCanvas()
     canvas.save()
-    if (!over) canvas.clear(at ? this.ck.TRANSPARENT : this.ck.BLACK)
+    if (!over) canvas.clear(at || bare ? this.ck.TRANSPARENT : this.ck.BLACK)
     if (at) canvas.translate(at[0], at[1])
     canvas.scale(scale, scale)
     const bounds = this.ck.XYWHRect(0, 0, board.width, board.height)
     canvas.clipRect(bounds, this.ck.ClipOp.Intersect, false)
-    if (at) canvas.drawRect(bounds, this.paint(s, '#000000', 1, 1, 0, 0))
-    canvas.drawRect(bounds, this.paint(s, board.background, board.width, board.height, 0, 0))
+    if (!bare) {
+      if (at) canvas.drawRect(bounds, this.paint(s, '#000000', 1, 1, 0, 0))
+      canvas.drawRect(bounds, this.paint(s, board.background, board.width, board.height, 0, 0))
+    }
     // On a canvas showing several boards, a layer of its own, so only this board is seen through frosted glass.
     const apart = over && board.layers.some(l => l.backgroundBlur || l.keys.some(k => k.values.backgroundBlur))
     if (apart) { canvas.saveLayer(undefined, bounds); canvas.drawRect(bounds, this.paint(s, '#000000', 1, 1, 0, 0)); canvas.drawRect(bounds, this.paint(s, board.background, board.width, board.height, 0, 0)) }

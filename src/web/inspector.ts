@@ -8,6 +8,7 @@ import { chooseFont, have, weightsOf } from './fonts.ts'
 import { icon, iconButton } from './icons.ts'
 import { alike, app, board, boardOf, change, chosen as everything, commit, doc, now, preview, rewind, seen, selected, within } from './state.ts'
 import { TYPE_ICON } from './timeline.ts'
+import { exportLayers } from './layerexport.ts'
 import { toast } from './ui.ts'
 
 const panel = document.getElementById('inspector')!
@@ -237,6 +238,7 @@ function layerPanel(chosen: Layer[]): HTMLElement[] {
     ...(one && l.type === 'frame' ? [iconButton('ungroup', 'Take the frame away and leave what is in it (⇧⌘G)', () => actions.ungroup())] : []),
     ...(one && alike(l).length > 1 ? [iconButton('select_all', `Select every layer called “${l.name}”, on all boards (⌥⌘A)`, () => actions.alike())] : []),
     iconButton('flip_to_front', 'Bring forward (⌘])', () => order('forward')), iconButton('flip_to_back', 'Send backward (⌘[)', () => order('backward')),
+    ...(visual && !across ? [iconButton('download', one ? 'Export on its own, cropped, at any size' : 'Export each on its own, cropped, at any size', () => exportLayers(selected()))] : []),
     iconButton('content_copy', 'Duplicate (⌘D)', () => actions.duplicate()), iconButton('delete', 'Delete', () => actions.remove()))
   out.push(title)
 

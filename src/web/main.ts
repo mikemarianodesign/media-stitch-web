@@ -17,7 +17,8 @@ import { critique } from './critique.ts'
 import { chooseIdea } from './ideas.ts'
 import { beatIn, listen } from './listen.ts'
 import { beatTime, heardOf, onBoard } from '../core/beat.ts'
-import { exportVideo, picture, screenshot } from './output.ts'
+import { exportVideo, layerPicture, picture, screenshot } from './output.ts'
+import { exportLayers } from './layerexport.ts'
 import { boardAt, carryOver, centerBoard, fitBoard, place, row, startView, view, spaceDown, startSpace, zoomKey } from './view.ts'
 import { startPanes } from './panes.ts'
 import { alike, app, arrived, board, change, changed, chosen, chosenTops, playhead, playheads, commit, doc, measureWith, now, onChange, post, remeasure, seen, select, selected, within } from './state.ts'
@@ -505,8 +506,9 @@ $('redo').onclick = () => post('/api/redo')
 $('export').onclick = () => {
   const b = board(); if (!b) return
   finishTyping()
-  const all = doc()!.boards, when = moves(b) ? ` at ${app.time.toFixed(2)} s` : ''
+  const all = doc()!.boards, when = moves(b) ? ` at ${app.time.toFixed(2)} s` : '', picked = selected().filter(l => l.type !== 'audio')
   menu($('export'), [
+    ...(picked.length ? [['download', picked.length === 1 ? `${picked[0]!.name} on its own…` : `The ${picked.length} selected layers…`, () => exportLayers(picked)], null] as ([string, string, () => void] | null)[] : []),
     ['movie', 'Video (MP4)', () => output([[b, {}]])],
     null,
     ['image', `Picture${when} (PNG)`, () => output([[b, { format: 'png', time: app.time }]])],
@@ -630,6 +632,8 @@ async function job(m: any) {
     await haveAll([b])
     if (m.kind === 'screenshot') {
       await post(`/api/result/${m.id}`, await screenshot(renderer, media, b, m.times, m.width, m))
+    } else if (m.kind === 'layer') {
+      await post(`/api/result/${m.id}`, await layerPicture(renderer, media, b, m.layer, m))
     } else if (m.kind === 'picture') {
       await fetch(`/api/result/${m.id}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: await picture(renderer, media, b, m.time, m.format, m.scale) })
     } else {

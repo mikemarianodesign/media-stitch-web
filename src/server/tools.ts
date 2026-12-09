@@ -210,11 +210,18 @@ fill and background are a hex colour or {colors:[...], stops?, angle (0 right, 9
     return join(store.dir(store.project!), 'media', l.media!)
   }
   const report = (j: { id: string; path?: string; said?: string; error?: string }) =>
-    text(j.path ? `Exported to ${j.path}` : j.said ?? (j.error ? `Failed: ${j.error}` : `Still working. Call job_status {"job":"${j.id}"}`))
+    text(j.said && !j.error ? j.said : j.path ? `Exported to ${j.path}` : j.said ?? (j.error ? `Failed: ${j.error}` : `Still working. Call job_status {"job":"${j.id}"}`))
 
   tool('export', 'Export a board as an MP4, its sound brought to -14 LUFS with safe peaks, or one moment of it as a PNG or JPEG. A long one replies with a job id. With no name it replaces the last; with one, such as "Launch v2", nothing is ever replaced.',
     { board: boardRef, name: z.string().optional(), format: z.enum(FORMATS).optional().describe('Default mp4.'), time: z.number().min(0).optional().describe('For a picture: seconds. Default: the board\'s last moment.'), scale: z.number().min(0.25).max(3).optional().describe('For a picture: 2 is twice the pixels. Default 1.'), asMixed: z.boolean().optional().describe('Leave the loudness as it is.') }, async a =>
       [report(await page.wait(page.export(doc(), store.project!, board(doc(), a.board), a), 45))])
+
+  tool('export_layers', 'Export layers on their own, each as its own file named after the layer: cropped to it, with a transparent background as PNG. For logos and other artwork to use elsewhere. An SVG is redrawn sharp at any size; a photo exported bigger than it is comes with a warning. A frame comes with everything in it.',
+    { board: boardRef, layers: z.array(z.string()).min(1).max(200).describe('Layer ids or names.'), format: z.enum(['png', 'jpg']).optional().describe('Default png. JPEG has no transparency, so it keeps the board\'s background.'),
+      width: z.number().min(1).max(8192).optional().describe('Pixels across each picture, such as 2000. Instead of scale.'), scale: z.number().min(0.1).max(32).optional().describe('Pixels per point on the board. Default 1.'),
+      padding: z.number().min(0).max(2000).optional().describe('Points of space round each, on the board\'s scale. Default 0.'), svg: z.boolean().optional().describe('Also save each SVG picture\'s own file beside its PNG.'),
+      time: z.number().min(0).optional().describe('Seconds. Default the board\'s last moment, or the nearest a layer is on screen.') }, async a =>
+      [report(await page.wait(page.exportLayers(doc(), store.project!, board(doc(), a.board), a.layers, a), 45))])
 
   tool('remove_background', 'Cut what a photo is of out of it, with no green screen needed. Pictures only. The first ever takes a few minutes, to download what does it, and may reply with a job id. set cutoutOn: false puts the background back.', { layer: z.string() }, async a => { doc(); return [report(await page.wait(page.cutout(a.layer), 45))] })
 

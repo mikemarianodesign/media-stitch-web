@@ -3,10 +3,10 @@
 import type { Surface } from 'canvaskit-wasm'
 import { AudioBufferSource, BufferTarget, CanvasSource, Mp4OutputFormat, Output, Quality, getFirstEncodableAudioCodec, getFirstEncodableVideoCodec } from 'mediabunny'
 import { master } from '../core/critique.ts'
-import { FPS, ancestors, isVisible, type Board } from '../core/model.ts'
+import { FPS, ancestors, childIndex, isVisible, layerEnd, shownMedia, type Board, type Layer } from '../core/model.ts'
 import { scene, toWorld } from '../core/frames.ts'
-import { tilted } from '../core/geometry.ts'
-import type { Renderer } from '../render/skia.ts'
+import { bounds, tilted } from '../core/geometry.ts'
+import type { Assets, Renderer } from '../render/skia.ts'
 import type { Media } from './media.ts'
 
 const canvas = document.createElement('canvas')
@@ -63,6 +63,67 @@ export async function picture(r: Renderer, media: Media, board: Board, t: number
   const blob = await new Promise<Blob | null>(ok => canvas.toBlob(ok, format === 'png' ? 'image/png' : 'image/jpeg', 0.95))
   if (!blob) throw new Error('This browser could not make the picture')
   return blob
+}
+
+/** The most pixels an exported layer has on its long side. Browsers will not make a canvas much bigger. */
+export const LARGEST = 8192
+
+export interface LayerOut { format: 'png' | 'jpg'; time: number; scale?: number; width?: number; padding?: number }
+
+/** One layer and what is inside it, on its own: cropped to it, on nothing, as big as asked. */
+export async function layerPicture(r: Renderer, media: Media, board: Board, id: string, o: LayerOut): Promise<{ data: string; size: [number, number]; notes: string[] }> {
+  const raw = board.layers.find(l => l.id === id)
+  if (!raw) throw new Error(`No layer ${id}`)
+  if (raw.type === 'audio') throw new Error(`${raw.name} is a sound`)
+  // A moment it is on screen: the one asked for, or the nearest.
+  const end = layerEnd(raw, board), t = Math.min(Math.max(o.time, raw.start), Math.max(raw.start, end - 1 / FPS))
+  const all = scene(board, t, r.textSize), get = (x: string) => all.get(x), kids = childIndex(board.layers)
+  const inside: Layer[] = []
+  for (const stack = [...kids.get(id) ?? []]; stack.length;) { const l = stack.pop()!; inside.push(l); stack.push(...kids.get(l.id) ?? []) }
+  // Where it is on the board, its frames' moves and turns taken in, then everything measured from the box round it all.
+  const top = { ...toWorld(all.get(id)!, raw.parent, get), outer: undefined }
+  const world = [top, ...inside.filter(l => isVisible(l, board, t)).map(l => ({ ...toWorld(all.get(l.id)!, l.parent, get), outer: undefined }))]
+  // Room for what spills past a box: blur, a shadow, a border.
+  const spill = Math.max(0, ...[all.get(id)!, ...inside.map(l => all.get(l.id)!)].map(l => l.blur * 3 + (l.shadow ? l.shadow.blur * 1.5 + Math.max(Math.abs(l.shadow.x), Math.abs(l.shadow.y)) : 0) + (l.stroke?.width ?? 0)))
+  const pad = Math.max(0, o.padding ?? 0) + spill, box = bounds(world)
+  const x0 = box.x0 - pad, y0 = box.y0 - pad, w = box.x1 - box.x0 + pad * 2, h = box.y1 - box.y0 + pad * 2
+  if (!(w > 0 && h > 0)) throw new Error(`${raw.name} has no size`)
+  const notes: string[] = []
+  let k = o.width ? o.width / w : o.scale ?? 1
+  if (Math.max(w, h) * k > LARGEST) { k = LARGEST / Math.max(w, h); notes.push(`${raw.name} was made ${Math.round(w * k)}×${Math.round(h * k)}, the largest a browser will draw`) }
+  // A board just big enough, with the layer at its top and as it is at this moment, keyframes settled.
+  const alone: Board = { ...board, width: w, height: h, layers: [{ ...all.get(id)!, ...top, center: [top.center[0] - x0, top.center[1] - y0], parent: null, hidden: false, keys: [] }, ...inside] }
+  await media.loadImages(alone)
+  const frames = await media.framesAt(alone, t), base = media.assets(frames)
+  // Every picture as sharp as it is drawn: an SVG drawn again at that size, and a word if a photo has fewer pixels than asked for.
+  const sharp = new Map<string, Awaited<ReturnType<Media['sharp']>>>()
+  const scaleOf = new Map([[id, top.scale], ...inside.map(l => [l.id, toWorld(all.get(l.id)!, l.parent, get).scale] as const)])
+  for (const [lid, scale] of scaleOf) {
+    const l = all.get(lid)!, file = l.type === 'image' ? shownMedia(l) : null
+    if (!file) continue
+    const [nw, nh] = await media.natural(file).catch(() => [0, 0])
+    if (!nw || !nh) continue
+    // Source pixels to export pixels, as the renderer fits or fills the box with the part of the picture kept.
+    const iw = nw * l.crop[2], ih = nh * l.crop[3], fit = l.sizing === 'fit' ? Math.min(l.size[0] / iw, l.size[1] / ih) : Math.max(l.size[0] / iw, l.size[1] / ih)
+    const ratio = fit * Math.abs(scale || 1) * k
+    if (file.toLowerCase().endsWith('.svg')) {
+      const need = Math.ceil(Math.max(nw, nh) * ratio)
+      if (need > 2048 && !sharp.has(file)) sharp.set(file, await media.sharp(file, Math.min(need, LARGEST)))
+    } else if (ratio > 1.05) notes.push(`${l.name} is a ${nw}×${nh} picture drawn ${ratio.toFixed(1)}× bigger, so it will look soft. Export it smaller, or use a bigger file or an SVG.`)
+  }
+  const assets: Assets = { image: l => sharp.get(shownMedia(l) ?? '') ?? base.image(l), frame: base.frame }
+  const W = Math.max(1, Math.round(w * k)), H = Math.max(1, Math.round(h * k))
+  r.drawBoard(sized(r, W, H), alone, t, assets, k, null, undefined, false, o.format === 'png')
+  for (const img of sharp.values()) img.delete()
+  // JPEG has no clear, so it goes on white.
+  let out: HTMLCanvasElement = canvas
+  if (o.format === 'jpg') { const c = flat(W, H); c.fillStyle = '#fff'; c.fillRect(0, 0, W, H); c.drawImage(canvas, 0, 0); out = c.canvas }
+  const blob = await new Promise<Blob | null>(ok => out.toBlob(ok, o.format === 'png' ? 'image/png' : 'image/jpeg', 0.95))
+  if (!blob) throw new Error('This browser could not make the picture')
+  const bytes = new Uint8Array(await blob.arrayBuffer())
+  let bin = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  return { data: btoa(bin), size: [W, H], notes }
 }
 
 /** What a picture may not make obvious: words bigger than their box, and fonts that are not here. */
