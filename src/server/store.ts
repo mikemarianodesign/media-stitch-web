@@ -10,6 +10,7 @@ import moveToTrash from 'trash'
 import { isMediaName } from '../core/edits.ts'
 import { decode, newDoc, type Doc } from '../core/model.ts'
 import { move } from './move.ts'
+import { within } from './clouds.ts'
 
 const KINDS: Record<string, 'image' | 'video' | 'audio'> = {
   '.png': 'image', '.jpg': 'image', '.jpeg': 'image', '.webp': 'image', '.gif': 'image', '.svg': 'image',
@@ -205,6 +206,31 @@ export class Store {
     if (last) await this.open(last.name).catch(() => {})
   }
 
+  /** Move every file to a folder inside `to`, then work from there. Copied, checked, and only then is the old folder
+   *  put in the bin, so a move that fails part way leaves everything where it was. Returns the new folder. */
+  async relocate(to: string): Promise<string> {
+    const from = this.root, name = basename(from) || 'Media Stitch Web'
+    if (!(await stat(to).catch(() => null))?.isDirectory()) throw new Error(`There is no folder ${to}`)
+    let target = join(to, name)
+    for (let n = 2; await stat(target).catch(() => null); n++) target = join(to, `${name} ${n}`)
+    if (within(target, from) || within(from, target)) throw new Error('That is inside the files folder already')
+    await this.saving
+    const open = this.project
+    // On APFS and Btrfs a copy can share the bytes until either changes, so even gigabytes take a moment.
+    await cp(from, target, { recursive: true, errorOnExist: true, force: false, preserveTimestamps: true, mode: constants.COPYFILE_FICLONE })
+      .catch(async e => { await rm(target, { recursive: true, force: true }).catch(() => {}); throw new Error(`Could not copy the files: ${e.message}`) })
+    const [a, b] = await Promise.all([sizes(from), sizes(target)]), missing = [...a].filter(([p, n]) => b.get(p) !== n)
+    if (missing.length) {
+      await rm(target, { recursive: true, force: true }).catch(() => {})
+      throw new Error(`The copy was not complete (${missing[0]![0]}), so nothing was moved`)
+    }
+    await this.use(target)
+    if (open) await this.open(open).catch(() => {})
+    // The bin, not gone: a person can still get it back.
+    await this.bin(from).catch(() => {})
+    return target
+  }
+
   // MARK: changing
 
   /** One call is one undo step. */
@@ -397,6 +423,17 @@ export class Store {
       return path
     }
   }
+}
+
+/** Every file under a folder and its size, by its path inside it. */
+async function sizes(dir: string): Promise<Map<string, number>> {
+  const out = new Map<string, number>()
+  for (const e of await readdir(dir, { recursive: true, withFileTypes: true })) {
+    if (!e.isFile()) continue
+    const p = join(e.parentPath, e.name)
+    out.set(p.slice(dir.length), (await stat(p)).size)
+  }
+  return out
 }
 
 interface Entry { name: string; size: number; at: number; born: number }

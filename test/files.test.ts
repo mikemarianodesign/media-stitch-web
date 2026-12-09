@@ -188,3 +188,45 @@ test('projects: files live in folders one deep, and move, rename and list with t
   await assert.rejects(s.create('Launch/x'), /is a file/)
   await assert.rejects(s.newProject('fonts'))
 })
+
+test('cloud folders are found where each service keeps them', async () => {
+  const { clouds, backedUpIn } = await import('../src/server/clouds.ts')
+  const home = await mkdtemp(join(tmpdir(), 'msw-home-'))
+  for (const p of ['Library/Mobile Documents/com~apple~CloudDocs', 'Library/CloudStorage/GoogleDrive-a@x.com/My Drive', 'Library/CloudStorage/Dropbox', 'Library/CloudStorage/OneDrive-Personal', 'Library/CloudStorage/OneDrive-Work'])
+    await mkdir(join(home, p), { recursive: true })
+  const mac = await clouds(home, 'darwin', {})
+  assert.deepEqual(mac.map(p => p.name), ['iCloud Drive', 'Google Drive', 'Dropbox', 'OneDrive (Personal)', 'OneDrive (Work)'])
+  assert.equal(backedUpIn(join(mac[0]!.path, 'Media Stitch Web', 'Ad'), mac)?.name, 'iCloud Drive')
+  // A name that starts the same is not inside.
+  assert.equal(backedUpIn(join(home, 'Library', 'CloudStorage', 'Dropbox Old'), mac), null)
+  assert.equal(backedUpIn(join(home, 'Media Stitch Web'), mac), null)
+
+  const win = await mkdtemp(join(tmpdir(), 'msw-win-'))
+  await mkdir(join(win, 'OneDrive'), { recursive: true }); await mkdir(join(win, 'iCloudDrive'))
+  assert.deepEqual((await clouds(win, 'win32', { OneDrive: join(win, 'OneDrive') })).map(p => p.name), ['iCloud Drive', 'OneDrive'])
+  assert.deepEqual(await clouds(await mkdtemp(join(tmpdir(), 'msw-none-')), 'darwin', {}), [])
+})
+
+test('moving the files folder copies, checks, carries on there, and bins the old one', async () => {
+  const { s, root, bin } = await make()
+  await s.create('Brand/Logo')
+  await writeFile(join(root, 'Brand', 'Logo', 'media', 'a.svg'), '<svg/>').catch(async () => { await mkdir(join(root, 'Brand', 'Logo', 'media')); await writeFile(join(root, 'Brand', 'Logo', 'media', 'a.svg'), '<svg/>') })
+  await s.create('Loose')
+  await s.open('Brand/Logo')
+  const cloud = await mkdtemp(join(tmpdir(), 'msw-cloud-'))
+  // Something already called that is left alone.
+  await mkdir(join(cloud, 'files'))
+  const to = await s.relocate(cloud)
+  assert.equal(to, join(cloud, 'files 2'))
+  assert.equal(s.root, to)
+  assert.equal(s.project, 'Brand/Logo')
+  assert.equal(await readFile(join(to, 'Brand', 'Logo', 'media', 'a.svg'), 'utf8'), '<svg/>')
+  assert.deepEqual((await s.list()).map(f => f.name).sort(), ['Brand/Logo', 'Loose'])
+  assert.deepEqual(await readdir(bin), ['files'])
+  await assert.rejects(readdir(root))
+
+  // Into itself, or somewhere that is not there, moves nothing.
+  await assert.rejects(s.relocate(join(to, 'Brand')), /inside the files folder/)
+  await assert.rejects(s.relocate(join(cloud, 'nowhere')), /There is no folder/)
+  assert.equal(s.root, to)
+})

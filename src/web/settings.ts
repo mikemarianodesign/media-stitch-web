@@ -4,9 +4,9 @@ import { PRESETS } from '../core/model.ts'
 import type { Font } from './fonts.ts'
 import { iconButton } from './icons.ts'
 import { post } from './state.ts'
-import { $, ago, attempt, bin, button, el, finder, toast } from './ui.ts'
+import { $, ago, attempt, bin, button, confirm, el, finder, toast } from './ui.ts'
 
-interface Settings { folder: string; fixed: boolean; agents: boolean; preset: string; duration: number; agentAt: number; started: number; restartable: boolean; updated: boolean }
+interface Settings { folder: string; fixed: boolean; agents: boolean; preset: string; duration: number; agentAt: number; started: number; restartable: boolean; updated: boolean; places: { name: string; path: string }[]; backedUp: string | null }
 
 const panel = $<HTMLDialogElement>('settings'), inside = $('settingsbody')
 let loadFonts: () => Promise<Font[]>
@@ -66,8 +66,30 @@ function folder() {
   field.onkeydown = e => { if (e.key === 'Enter') field.blur(); if (e.key === 'Escape') { e.preventDefault(); field.value = now.folder; field.blur() } }
   const choose = button('Choose…', '', () => attempt(async () => { choose.disabled = true; try { const r = await post('/api/pick'); if (r.folder) await use(r.folder) } finally { choose.disabled = false } }))
   choose.disabled = now.fixed
-  return part('folder', 'Files folder', now.fixed ? 'Given when the app was started, so it can\'t be changed here.' : 'Where your files are kept. It can be in iCloud Drive, Dropbox or a Git repository. Changing it moves nothing: files you\'ve already made stay where they are.',
-    el('div', { className: 'line' }, field, choose, iconButton('folder_open', finder, () => attempt(() => post('/api/manage', { do: 'reveal' })))))
+  return part('folder', 'Files folder', now.fixed ? 'Given when the app was started, so it can\'t be changed here.' : 'Where your files are kept. Choosing another folder moves nothing: files you\'ve already made stay where they are.',
+    el('div', { className: 'line' }, field, choose, iconButton('folder_open', finder, () => attempt(() => post('/api/manage', { do: 'reveal' })))), backup())
+}
+
+/** Whether the files would survive losing this computer, and one press to make it so. */
+function backup() {
+  const box = el('div', { className: now.backedUp ? 'backup safe' : 'backup' })
+  if (now.backedUp) {
+    box.append(el('p', { textContent: `In ${now.backedUp}, so your files are backed up.` }))
+    return box
+  }
+  box.append(el('p', {}, el('b', { textContent: 'Only on this computer. ' }), now.places.length
+    ? 'If it is lost or breaks, so are your files. Move them to a cloud folder and they are backed up from then on.'
+    : 'If it is lost or breaks, so are your files. Install iCloud Drive, Dropbox, Google Drive or OneDrive, then come back here to move them there.'))
+  if (now.fixed || !now.places.length) return box
+  box.append(el('div', { className: 'line' }, ...now.places.map(p => button(`Move to ${p.name}`, 'upload_file', () => attempt(async () => {
+    if (!await confirm(`Move your files to ${p.name}?`, `They are copied into ${p.name}, checked, and the app carries on from there. Then the old folder goes to the ${bin}, so nothing is lost if anything goes wrong. A lot of video can take a few minutes.`, 'Move')) return
+    toast(`Moving your files to ${p.name}…`, true)
+    now = await post('/api/settings', { moveTo: p.path })
+    await loadFonts()
+    toast(`Your files are in ${p.name} now`)
+    await draw()
+  })))))
+  return box
 }
 
 function agents() {

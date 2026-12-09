@@ -15,6 +15,7 @@ import { Page } from './page.ts'
 import { Settings, typedFolder } from './settings.ts'
 import { Store } from './store.ts'
 import { changedSince, RESTART } from './restart.ts'
+import { backedUpIn, clouds } from './clouds.ts'
 import { notExporting, place, tools } from './tools.ts'
 
 const port = Number(process.env.PORT ?? 47614)
@@ -111,7 +112,10 @@ async function manage(m: any): Promise<object | void> {
 
 let agentAt = 0
 const started = Date.now(), restartable = !!process.env.MSW_RESTARTABLE
-const shown = async () => ({ ...settings.now, folder: store.root, fixed: !!given, agentAt, started, restartable, updated: await changedSince(here, started) })
+const shown = async () => {
+  const places = await clouds()
+  return { ...settings.now, folder: store.root, fixed: !!given, agentAt, started, restartable, updated: await changedSince(here, started), places, backedUp: backedUpIn(store.root, places)?.name ?? null }
+}
 
 /** Saves what is being saved, lets go of the port, and leaves for the launcher to start the server again. */
 async function restart() {
@@ -125,7 +129,15 @@ async function restart() {
   }, 100)
 }
 async function change(m: any) {
-  if (typeof m.folder === 'string') {
+  if (typeof m.moveTo === 'string') {
+    if (given) throw new Error('The folder was given when the app was started')
+    // Only to a cloud folder this computer has: the one place this moves files to.
+    const place = (await clouds()).find(p => p.path === m.moveTo)
+    if (!place) throw new Error('That is not a cloud folder on this computer')
+    notExporting(page)
+    m.folder = await store.relocate(place.path)
+    page.show()
+  } else if (typeof m.folder === 'string') {
     if (given) throw new Error('The folder was given when the app was started')
     notExporting(page)
     m.folder = typedFolder(m.folder)
