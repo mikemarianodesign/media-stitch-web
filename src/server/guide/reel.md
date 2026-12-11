@@ -8,6 +8,7 @@ The video is made OF the product: its own logo, colours, fonts, pictures and rec
 
 - Look in the project first: its art, icons, fonts, store listing, brand colours, release notes. Never invent a screen. If there is no footage, ask for a recording or say how to make one.
 - For an app, the person's OWN content first: what they have already made in it, from their phone or their account, before simulator or test data. Test content reads as a demo, and they will reject it on sight.
+- For a shot the product has no art for (the props of an idea, such as three cameras on a table, or a backdrop), generate_image makes one: brief it like a photographer, in the product's palette and light, and look at it before using it. It never replaces the real screens and footage. If the person has not set up pictures, say where (Settings › Pictures) and make the video without it.
 - Its own font first. If that is on Google Fonts, just use the name (find_fonts). If not, put the .ttf or .otf files in the fonts folder inside the workspace list_files reports, and ask the person to reload the page. A game's font file may have been renamed, so go by the name inside it. Two typefaces at most: one for headlines, one for the rest.
 - Watch the footage before planning: critique on its path with footage: true makes a contact sheet, and with from and to looks closely. Write down when each thing happens, to the tenth of a second.
 

@@ -42,6 +42,7 @@
 **Pictures and video**
 
 - Remove a photo's background
+- Have a picture made for a shot you have no art for (a product photo, a prop, a backdrop), with ChatGPT or an OpenAI API key: set it up in Settings › Pictures
 - Take out a green screen, or any plain color
 - Filters: vivid, warm, cool, faded, dramatic and noir
 - Exposure, contrast, saturation, warmth and hue
@@ -308,7 +309,7 @@ Settings also has the default shape for new files, your fonts, and a switch to k
 
 **Does it cost anything?** The app is free. Your AI agent may have its own cost.
 
-**Does it upload my files?** The app doesn't. It goes online for two things: fonts, which come from Google when you open the font menu or use one, and the background remover, which is downloaded from Hugging Face and npm the first time you use it. Your agent sees screenshots of what it's making, and its provider handles those as it handles the rest of your chat.
+**Does it upload my files?** The app doesn't. It goes online for two things: fonts, which come from Google when you open the font menu or use one, and the background remover, which is downloaded from Hugging Face and npm the first time you use it. If you set up Settings › Pictures, the descriptions of pictures your agent asks for go to ChatGPT (through Codex, signed in as you) or to the OpenAI API (billed to your key); your key stays in a settings file only you can read, and the page never sees it. Your agent sees screenshots of what it's making, and its provider handles those as it handles the rest of your chat.
 
 **Can I use it without an agent?** Yes. Everything in [Edit it yourself](#edit-it-yourself) works on its own.
 

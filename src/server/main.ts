@@ -17,6 +17,7 @@ import { Store } from './store.ts'
 import { changedSince, RESTART } from './restart.ts'
 import { backedUpIn, clouds } from './clouds.ts'
 import { notExporting, place, tools } from './tools.ts'
+import { imageStatus } from './images.ts'
 
 const port = Number(process.env.PORT ?? 47614)
 const address = `http://localhost:${port}`
@@ -112,9 +113,11 @@ async function manage(m: any): Promise<object | void> {
 
 let agentAt = 0
 const started = Date.now(), restartable = !!process.env.MSW_RESTARTABLE
-const shown = async () => {
+const shown = async (fresh = false) => {
   const places = await clouds()
-  return { ...settings.now, folder: store.root, fixed: !!given, agentAt, started, restartable, updated: await changedSince(here, started), places, backedUp: backedUpIn(store.root, places)?.name ?? null }
+  // The key itself never goes back to the page: only whether there is one, and its last four.
+  const { openaiKey: _, ...now } = settings.now
+  return { ...now, pictures: await imageStatus(settings, fresh), folder: store.root, fixed: !!given, agentAt, started, restartable, updated: await changedSince(here, started), places, backedUp: backedUpIn(store.root, places)?.name ?? null }
 }
 
 /** Saves what is being saved, lets go of the port, and leaves for the launcher to start the server again. */
@@ -142,6 +145,10 @@ async function change(m: any) {
     notExporting(page)
     m.folder = typedFolder(m.folder)
     if (m.folder !== store.root) { await store.use(m.folder); page.show() }
+  }
+  if (typeof m.openaiKey === 'string') {
+    m.openaiKey = m.openaiKey.trim()
+    if (m.openaiKey && !/^sk-[\w-]{20,}$/.test(m.openaiKey)) throw new Error('That is not an OpenAI API key: they start with sk-')
   }
   await settings.set(m)
 }
@@ -199,7 +206,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   if (path === '/api/browse') return sendJSON(res, 200, { folder: store.root, open: store.project, files: await store.details(), projects: await store.projects() })
   if (path === '/api/doc') return sendJSON(res, 200, await store.read(q.get('name') ?? ''))
   if (path === '/api/manage' && post) return sendJSON(res, 200, await manage(await json(req)) ?? {})
-  if (path === '/api/settings') { if (post) await change(await json(req)); return sendJSON(res, 200, await shown()) }
+  if (path === '/api/settings') { if (post) await change(await json(req)); return sendJSON(res, 200, await shown(new URL(req.url!, address).searchParams.has('fresh'))) }
   if (path === '/api/restart' && post) { await restart(); return sendJSON(res, 200, {}) }
   if (path === '/api/pick' && post) return sendJSON(res, 200, { folder: await pickFolder() })
   if (path === '/api/google' && post) { await fetchFont(store.root, (await json(req)).family); return sendJSON(res, 200, {}) }
@@ -241,6 +248,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   }
   if (path.startsWith('/api/result/') && post)
     return sendJSON(res, page.answer(path.slice(12), await body(req), req.headers['content-type'] ?? '') ? 200 : 404, {})
+  if (path.startsWith('/api/waiting/')) return sendJSON(res, 200, { waiting: page.heard(path.slice(13)) })
   if (path.startsWith('/api/watch/')) return sendFile(req, res, page.watching.get(path.slice(11)) ?? '')
   if (path.startsWith('/fonts/')) {
     const [, , family, weight] = path.split('/')

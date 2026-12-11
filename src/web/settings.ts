@@ -6,7 +6,9 @@ import { iconButton } from './icons.ts'
 import { post } from './state.ts'
 import { $, ago, attempt, bin, button, confirm, el, finder, toast } from './ui.ts'
 
-interface Settings { folder: string; fixed: boolean; agents: boolean; preset: string; duration: number; agentAt: number; started: number; restartable: boolean; updated: boolean; places: { name: string; path: string }[]; backedUp: string | null }
+interface Settings { folder: string; fixed: boolean; agents: boolean; preset: string; duration: number; agentAt: number; started: number; restartable: boolean; updated: boolean; places: { name: string; path: string }[]; backedUp: string | null
+  images: 'auto' | 'chatgpt' | 'openai' | 'off'; pictures: Pictures }
+interface Pictures { chatgpt: { ready: boolean; note: string }; openai: { ready: boolean; note: string }; using: 'chatgpt' | 'openai' | null; why: string }
 
 const panel = $<HTMLDialogElement>('settings'), inside = $('settingsbody')
 let loadFonts: () => Promise<Font[]>
@@ -48,11 +50,11 @@ export async function showSettings(section = '') {
 
 async function set(m: Partial<Settings>) { await attempt(async () => { now = await post('/api/settings', m); if (m.folder) await loadFonts() }); await draw() }
 
-async function draw() {
-  now = await (await fetch('/api/settings')).json()
+async function draw(fresh = false) {
+  now = await (await fetch(fresh ? '/api/settings?fresh' : '/api/settings')).json()
   const fonts = (await (await fetch('/api/fonts')).json() as Font[]).filter(f => f.file)
   const scroll = inside.scrollTop
-  inside.replaceChildren(...(now.updated ? [app()] : []), folder(), agents(), newFiles(), fontList(fonts), ...(now.updated ? [] : [app()]))
+  inside.replaceChildren(...(now.updated ? [app()] : []), folder(), agents(), pictures(), newFiles(), fontList(fonts), ...(now.updated ? [] : [app()]))
   inside.scrollTop = scroll
 }
 
@@ -101,6 +103,25 @@ function agents() {
   return part('agents', 'Agents', now.agentAt ? `Last used ${ago(now.agentAt)}.` : 'No agent has connected since the app was started.',
     row('Let agents on this computer make and edit files', on),
     ...(now.agents ? [copy('Claude Code: paste this in a terminal', `claude mcp add --transport http --scope user media-stitch-web ${address}`), copy('Cursor, VS Code and others: add this as an HTTP MCP server', address)] : []))
+}
+
+/** Where pictures an agent asks for are made: ChatGPT through Codex, or an OpenAI key. Neither is needed for anything else. */
+function pictures() {
+  const p = now.pictures
+  const names = { auto: 'Whichever is set up', chatgpt: 'ChatGPT', openai: 'OpenAI API key', off: 'Off' }
+  const use = el('select', { onchange: () => set({ images: use.value as Settings['images'] }) }, ...Object.entries(names).map(([v, t]) => new Option(t, v)))
+  use.value = now.images
+  const state = (ready: boolean, title: string, note: string, ...kids: Node[]) =>
+    el('div', { className: ready ? 'source ready' : 'source' }, el('p', {}, el('b', { textContent: `${ready ? '✓' : '○'} ${title}. ` }), note), ...kids)
+  const key = el('input', { type: 'password', placeholder: p.openai.ready ? 'Paste a new key to replace it' : 'sk-…', ariaLabel: 'OpenAI API key', spellcheck: false, autocomplete: 'off' })
+  const save = button('Save key', '', () => key.value.trim() && set({ openaiKey: key.value.trim() } as any).then(() => toast('Saved the key')))
+  key.onkeydown = e => { if (e.key === 'Enter') save.click() }
+  const keyRow = el('div', { className: 'line' }, key, save, ...(p.openai.ready && !p.openai.note.includes('OPENAI_API_KEY') ? [iconButton('delete', 'Remove the key', () => set({ openaiKey: '' } as any).then(() => toast('Removed the key')))] : []))
+  const summary = p.using ? `Agents can make pictures, with ${p.using === 'chatgpt' ? 'ChatGPT' : 'your OpenAI key'}.` : p.why
+  return part('pictures', 'Pictures', `For shots there is no real art for, such as a product photo or a backdrop, an agent can have a picture made and placed in the file. ${summary}`,
+    row('Make pictures with', use),
+    state(p.chatgpt.ready, 'ChatGPT', p.chatgpt.note, button('Check again', 'refresh', () => attempt(() => draw(true)))),
+    state(p.openai.ready, 'OpenAI API key', p.openai.note, keyRow))
 }
 
 /** Restarting picks up new code. While there is some it comes first; otherwise it waits at the bottom. */

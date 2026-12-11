@@ -9,7 +9,7 @@ import type { Store } from './store.ts'
 export const FORMATS = ['mp4', 'png', 'jpg'] as const
 export interface Output { name?: string; format?: (typeof FORMATS)[number]; time?: number; scale?: number; asMixed?: boolean }
 export interface Heard { music: { beat: Beat; beats: number[]; bars: boolean } | null; peak: number; at: number; levels: (number | null)[] }
-interface Job { id: string; path?: string; paths?: string[]; said?: string; error?: string; done: Promise<unknown> }
+interface Job { id: string; path?: string; paths?: string[]; said?: string; error?: string; done: Promise<unknown>; waiting?: number }
 /** Layers exported on their own: a scale or a width in pixels, room round each, and an SVG's own file beside its picture. */
 export interface LayersOut { format?: 'png' | 'jpg'; time?: number; scale?: number; width?: number; padding?: number; svg?: boolean }
 
@@ -161,7 +161,7 @@ export class Page {
   /** Show some ideas, and hear which the person wants. */
   ideas(doc: Doc, ideas: { name: string; about: string; board: string }[], best?: string): string {
     const job: Job = { id: newID(), done: Promise.resolve() }
-    job.done = this.ask({ kind: 'ideas', doc, ideas, best }, 3600).then(a => {
+    job.done = this.ask({ kind: 'ideas', doc, ideas, best, job: job.id }, 3600).then(a => {
       job.said = a.chosen !== undefined ? `They chose "${a.chosen}". Build that one.`
         : a.instead !== undefined ? `None of these. ${a.instead ? `They said: "${a.instead}". ` : ''}Show three different ones.`
         : 'They put off choosing. Ask them in chat, and do not build anything yet.'
@@ -170,10 +170,23 @@ export class Page {
     return job.id
   }
 
+  /** Work that takes a while, done here on the server, followed like any other job. */
+  track(work: () => Promise<string>): string {
+    const job: Job = { id: newID(), done: Promise.resolve() }
+    job.done = work().then(said => { job.said = said }, e => { job.error = e.message })
+    this.jobs.set(job.id, job)
+    return job.id
+  }
+
   async wait(id: string, seconds: number): Promise<Job> {
     const job = this.jobs.get(id)
     if (!job) throw new Error(`No job ${id}`)
-    await Promise.race([job.done, new Promise(r => setTimeout(r, seconds * 1000))])
+    // Counted, so the page can tell the person whether their answer reaches an agent at once.
+    job.waiting = (job.waiting ?? 0) + 1
+    try { await Promise.race([job.done, new Promise(r => setTimeout(r, seconds * 1000))]) } finally { job.waiting-- }
     return job
   }
+
+  /** Whether an agent is waiting on this job right now. */
+  heard(id: string) { return (this.jobs.get(id)?.waiting ?? 0) > 0 }
 }

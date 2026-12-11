@@ -625,7 +625,14 @@ async function job(m: any) {
       queue = drawn.catch(() => {})
       const ideas = await drawn
       finishTyping(); pause()
-      await post(`/api/result/${m.id}`, await chooseIdea(ideas, m.best))
+      const answer = await chooseIdea(ideas, m.best)
+      // Checked before answering: answering is what ends the agent's wait.
+      const waiting = await fetch(`/api/waiting/${m.job}`).then(r => r.json()).then(j => !!j.waiting, () => false)
+      await post(`/api/result/${m.id}`, answer)
+      if (answer.chosen !== undefined || answer.instead !== undefined) {
+        const what = answer.chosen !== undefined ? `"${answer.chosen}"` : 'your note'
+        toast(waiting ? `Sent ${what} to the agent` : `Saved ${what}. No agent is waiting on it right now: it hears it when it next checks, or tell it in chat that you chose.`, !waiting)
+      }
       return
     }
     const b = (m.doc as Doc).boards.find(b => b.id === m.board)!

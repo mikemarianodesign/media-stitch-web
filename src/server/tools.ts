@@ -13,6 +13,7 @@ import type { Settings } from './settings.ts'
 import type { Store } from './store.ts'
 import { TOPICS, guide, type Topic } from './guide.ts'
 import { instructions } from './instructions.ts'
+import { SHAPES, imageStatus, makeImage } from './images.ts'
 
 const SOUNDS = ['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.flac', '.mp4', '.mov', '.m4v', '.webm']
 /** What to do with a sound: where in it the bang is, and how far it can be turned up. */
@@ -225,14 +226,37 @@ fill and background are a hex colour or {colors:[...], stops?, angle (0 right, 9
 
   tool('remove_background', 'Cut what a photo is of out of it, with no green screen needed. Pictures only. The first ever takes a few minutes, to download what does it, and may reply with a job id. set cutoutOn: false puts the background back.', { layer: z.string() }, async a => { doc(); return [report(await page.wait(page.cutout(a.layer), 45))] })
 
-  tool('show_ideas', 'Show the person two to four ideas side by side in the browser, each with the opening frame of one of the open file\'s boards, for them to choose one, or ask for others. Make the boards first. It replies with a job id until they have; job_status waits. After two waits, tell them in chat that the ideas are in the browser, and stop until they answer.',
+  tool('generate_image', 'Have a picture made from a description and placed in the open file, for a shot there is no real art for: a product photo, a prop, a backdrop. The product\'s own art, screens and footage come first; this is for what they do not have. Made with whatever the person set up in Settings › Pictures (ChatGPT, or an OpenAI key); if nothing is, it says so: tell them where, and carry on without. Unbranded, with no text, unless text is true. Takes a minute or two and replies with a job id. Look at what came back before using it, and remove_background on it for a cut-out.',
+    { prompt: z.string().min(10).max(4000).describe('The picture, as a photographer or illustrator would be briefed: the subject, the setting, the light, the style and the palette of the product it is for, and where to leave calm space for words.'),
+      name: z.string().describe('The layer\'s name, such as "Toy camera".'), shape: z.enum(Object.keys(SHAPES) as [keyof typeof SHAPES, ...(keyof typeof SHAPES)[]]).optional().describe('square 1024x1024, portrait 1024x1536, landscape 1536x1024. Default square.'),
+      draft: z.boolean().optional().describe('Cheaper and rougher, to try an idea. Only with an OpenAI key; ChatGPT has one quality.'), text: z.boolean().optional().describe('The picture is meant to have lettering in it, spelled in the prompt.'),
+      board: boardRef, in: z.string().optional(), under: z.string().optional(), to: z.literal('back').optional(), props: z.record(z.string(), z.any()).optional().describe('As in apply_edits; with no frame it is fitted to 70% of the board.') }, async a => {
+      doc()
+      const st = await imageStatus(settings)
+      if (!st.using) throw new Error(st.why)
+      const project = store.project
+      page.say(`Making a picture with ${st.using === 'chatgpt' ? 'ChatGPT' : 'OpenAI'}: ${a.name}`, true)
+      return [report(await page.wait(page.track(async () => {
+        const { png, by } = await makeImage(settings, a)
+        if (store.project !== project) throw new Error('Another file was opened meanwhile')
+        const dir = await mkdtemp(join(tmpdir(), 'media-stitch-'))
+        try {
+          const file = join(dir, `${a.name.replace(/[^\w -]+/g, '').trim() || 'Picture'}.png`)
+          await writeFile(file, png)
+          const { l, m } = await place(store, page, file, { board: a.board, in: a.in, under: a.under, to: a.to, props: { name: a.name, ...a.props } })
+          return `Made with ${by === 'chatgpt' ? 'ChatGPT' : 'the OpenAI API'} and placed as layer ${l.id} "${l.name}", ${m.width}x${m.height}. Look at it with get_screenshot before using it.`
+        } finally { await rm(dir, { recursive: true, force: true }) }
+      }), 45))]
+    })
+
+  tool('show_ideas', 'Show the person two to four ideas side by side in the browser, each with the opening frame of one of the open file\'s boards, for them to choose one, or ask for others. Make the boards first. It replies with a job id until they have. Then tell them in chat, in a line, that the ideas are in the browser, and call job_status with seconds 600 so their pick reaches you the moment they make it; again if it is still open. The page tells them whether an agent is waiting.',
     { ideas: z.array(z.object({ name: z.string().max(60), about: z.string().max(300).describe('Two plain sentences: what happens, and why someone keeps watching.'), board: z.union([z.string(), z.number()]).describe('Its board: id, name or index.') })).min(2).max(4), best: z.string().optional().describe('The name of the one you would make.') }, async a => {
       const ideas = a.ideas.map((i: any) => ({ ...i, board: board(doc(), i.board).id }))
       if (new Set(ideas.map((i: any) => i.name)).size < ideas.length) throw new Error('Give each idea a name of its own')
       return [report(await page.wait(page.ideas(doc(), ideas, a.best), 45))]
     })
 
-  tool('job_status', 'Wait for an export, for a background to be removed, or for an idea to be chosen.', { job: z.string() }, async a => [report(await page.wait(a.job, 45))])
+  tool('job_status', 'Wait for an export, a background to be removed, a picture to be made, or an idea to be chosen.', { job: z.string(), seconds: z.number().min(1).max(600).optional().describe('How long to wait at most. Default 45; up to 600 for a person choosing.') }, async a => [report(await page.wait(a.job, a.seconds ?? 45))])
 
   tool('critique', 'Watch a finished video and get contact, phone-size, cut and fast-move sheets, with what can be measured: empty frames, still stretches, the end hold, loudness. Any video on this computer, so also a way to look through footage. Then score it as guide topic critique says. With from and to, or times, it only shows you those moments closely.',
     { path: z.string().optional().describe('Absolute path. Default: the open file\'s newest export.'), hits: z.array(z.union([z.number(), z.string()])).max(40).optional().describe('Seconds, or beats of the open file as "b8", that should have a sound.'),
