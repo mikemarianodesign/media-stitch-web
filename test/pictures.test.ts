@@ -14,7 +14,8 @@ test('pictures: the source and key are kept, a bad source or key is not, and the
   await s.set({ images: 'dall-e', openaiKey: 'hello' })
   assert.equal(s.now.images, 'openai')
   assert.equal(s.now.openaiKey, 'sk-test_0123456789abcdefghij')
-  assert.equal((await stat(path)).mode & 0o777, 0o600)
+  // Windows has no Unix permission bits: there the file is private by living in the person's own profile.
+  if (process.platform !== 'win32') assert.equal((await stat(path)).mode & 0o777, 0o600)
   const again = await new Settings(path).load()
   assert.equal(again.now.openaiKey, 'sk-test_0123456789abcdefghij')
   assert.ok(JSON.parse(await readFile(path, 'utf8')).openaiKey)
