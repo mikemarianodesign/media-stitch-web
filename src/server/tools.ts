@@ -236,7 +236,7 @@ fill and background are a hex colour or {colors:[...], stops?, angle (0 right, 9
       if (!st.using) throw new Error(st.why)
       const project = store.project
       page.say(`Making a picture with ${st.using === 'chatgpt' ? 'ChatGPT' : 'OpenAI'}: ${a.name}`, true)
-      return [report(await page.wait(page.track(async () => {
+      return [report(await page.wait(page.track(async () => { try {
         const { png, by } = await makeImage(settings, a)
         if (store.project !== project) throw new Error('Another file was opened meanwhile')
         const dir = await mkdtemp(join(tmpdir(), 'media-stitch-'))
@@ -246,17 +246,21 @@ fill and background are a hex colour or {colors:[...], stops?, angle (0 right, 9
           const { l, m } = await place(store, page, file, { board: a.board, in: a.in, under: a.under, to: a.to, props: { name: a.name, ...a.props } })
           return `Made with ${by === 'chatgpt' ? 'ChatGPT' : 'the OpenAI API'} and placed as layer ${l.id} "${l.name}", ${m.width}x${m.height}. Look at it with get_screenshot before using it.`
         } finally { await rm(dir, { recursive: true, force: true }) }
-      }), 45))]
+      } catch (e) {
+        // The "Making a picture" note stays up until something replaces it: on success, placing it does.
+        page.say(`The picture did not come out: ${(e as Error).message}`)
+        throw e
+      } }), 45))]
     })
 
-  tool('show_ideas', 'Show the person two to four ideas side by side in the browser, each with the opening frame of one of the open file\'s boards, for them to choose one, or ask for others. Make the boards first. It replies with a job id until they have. Then tell them in chat, in a line, that the ideas are in the browser, and call job_status with seconds 600 so their pick reaches you the moment they make it; again if it is still open. The page tells them whether an agent is waiting.',
+  tool('show_ideas', 'Show the person two to four ideas side by side in the browser, each with the opening frame of one of the open file\'s boards, for them to choose one, or ask for others. Make the boards first. It replies with a job id until they have. Then tell them in chat, in a line, that the ideas are in the browser, and call job_status with seconds as long as your client lets a tool call run, so their pick reaches you the moment they make it: 600 where calls may run that long (Claude Code), 50 where they stop at a minute (most others); again while it is still open. The page tells them whether an agent is waiting.',
     { ideas: z.array(z.object({ name: z.string().max(60), about: z.string().max(300).describe('Two plain sentences: what happens, and why someone keeps watching.'), board: z.union([z.string(), z.number()]).describe('Its board: id, name or index.') })).min(2).max(4), best: z.string().optional().describe('The name of the one you would make.') }, async a => {
       const ideas = a.ideas.map((i: any) => ({ ...i, board: board(doc(), i.board).id }))
       if (new Set(ideas.map((i: any) => i.name)).size < ideas.length) throw new Error('Give each idea a name of its own')
       return [report(await page.wait(page.ideas(doc(), ideas, a.best), 45))]
     })
 
-  tool('job_status', 'Wait for an export, a background to be removed, a picture to be made, or an idea to be chosen.', { job: z.string(), seconds: z.number().min(1).max(600).optional().describe('How long to wait at most. Default 45; up to 600 for a person choosing.') }, async a => [report(await page.wait(a.job, a.seconds ?? 45))])
+  tool('job_status', 'Wait for an export, a background to be removed, a picture to be made, or an idea to be chosen.', { job: z.string(), seconds: z.number().min(1).max(600).optional().describe('How long to wait at most. Default 45. For a person choosing, as long as your client lets a call run, up to 600: many stop a call at 60.') }, async a => [report(await page.wait(a.job, a.seconds ?? 45))])
 
   tool('critique', 'Watch a finished video and get contact, phone-size, cut and fast-move sheets, with what can be measured: empty frames, still stretches, the end hold, loudness. Any video on this computer, so also a way to look through footage. Then score it as guide topic critique says. With from and to, or times, it only shows you those moments closely.',
     { path: z.string().optional().describe('Absolute path. Default: the open file\'s newest export.'), hits: z.array(z.union([z.number(), z.string()])).max(40).optional().describe('Seconds, or beats of the open file as "b8", that should have a sound.'),

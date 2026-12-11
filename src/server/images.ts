@@ -5,7 +5,8 @@
 import { spawn } from 'node:child_process'
 import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
+import { existsSync } from 'node:fs'
 import type { Settings } from './settings.ts'
 
 export const SOURCES = { auto: 'Whichever is set up', chatgpt: 'ChatGPT', openai: 'OpenAI API key', off: 'Off' } as const
@@ -24,10 +25,34 @@ export interface ImageStatus {
   why: string
 }
 
+const WIN = process.platform === 'win32'
+/** Where Codex is usually installed, should the server have been started without them on its PATH. */
+const PATH = [process.env.PATH ?? '', ...(WIN ? [] : ['/opt/homebrew/bin', '/usr/local/bin', join(homedir(), '.local/bin')])].join(delimiter)
+
+/** On Windows, npm installs Codex as a codex.cmd shim, which Node will not start without a shell (and a shell would
+ *  re-read the prompt as commands). So its script is run with Node instead. A codex.exe is started as it is. */
+function codexCommand(): [string, string[]] {
+  if (!WIN) return ['codex', []]
+  for (const dir of PATH.split(delimiter)) {
+    if (!dir || !existsSync(join(dir, 'codex.cmd'))) continue
+    const script = join(dir, 'node_modules', '@openai', 'codex', 'bin', 'codex.js')
+    if (existsSync(script)) return [process.execPath, [script]]
+  }
+  return ['codex', []]
+}
+
+/** Stops it and whatever it started: codex-retry is a script that runs codex, which would otherwise keep going. */
+function stop(p: ReturnType<typeof spawn>) {
+  if (p.pid === undefined || p.exitCode !== null) return
+  if (WIN) spawn('taskkill', ['/pid', String(p.pid), '/T', '/F'], { stdio: 'ignore' })
+  else try { process.kill(-p.pid, 'SIGTERM') } catch { p.kill('SIGTERM') }
+}
+
 const run = (cmd: string, args: string[], o: { cwd?: string; seconds: number }) => new Promise<{ code: number | null; out: string }>(done => {
   let out = ''
-  const p = spawn(cmd, args, { cwd: o.cwd, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PATH: `${process.env.PATH ?? ''}:/opt/homebrew/bin:/usr/local/bin:${join(homedir(), '.local/bin')}` } })
-  const timer = setTimeout(() => p.kill('SIGTERM'), o.seconds * 1000)
+  // In a process group of its own, so the timeout can stop all of it.
+  const p = spawn(cmd, args, { cwd: o.cwd, stdio: ['ignore', 'pipe', 'pipe'], detached: !WIN, env: { ...process.env, PATH } })
+  const timer = setTimeout(() => stop(p), o.seconds * 1000)
   p.stdout.on('data', d => { out += d }); p.stderr.on('data', d => { out += d })
   p.on('error', e => { clearTimeout(timer); done({ code: null, out: e.message }) })
   p.on('close', code => { clearTimeout(timer); done({ code, out }) })
@@ -37,7 +62,7 @@ const run = (cmd: string, args: string[], o: { cwd?: string; seconds: number }) 
 let codexSeen: { at: number; ready: boolean; note: string } | null = null
 async function codex(fresh = false) {
   if (!fresh && codexSeen && Date.now() - codexSeen.at < 60_000) return codexSeen
-  const r = await run('codex', ['login', 'status'], { seconds: 15 })
+  const [cmd, pre] = codexCommand(), r = await run(cmd, [...pre, 'login', 'status'], { seconds: 15 })
   const ready = r.code === 0 && /chatgpt/i.test(r.out)
   const note = r.code === null ? 'Codex is not installed. Install it (npm install -g @openai/codex), then run codex login and sign in with ChatGPT.'
     : ready ? 'Signed in to ChatGPT through Codex. Pictures count against your ChatGPT plan\'s image limit.'
@@ -50,7 +75,7 @@ const key = (s: Settings) => s.now.openaiKey || process.env.OPENAI_API_KEY || ''
 
 export async function imageStatus(s: Settings, fresh = false): Promise<ImageStatus> {
   const c = await codex(fresh), k = key(s)
-  const openai = { ready: !!k, note: k ? `Key ending ${k.slice(-4)}${s.now.openaiKey ? '' : ', from OPENAI_API_KEY'}. Each picture is billed to it: about 1¢ a draft, 4 to 17¢ a finished one.` : 'No key. Make one at platform.openai.com › API keys and paste it here.' }
+  const openai = { ready: !!k, note: k ? `Key ending ${k.slice(-4)}${s.now.openaiKey ? '' : ', from OPENAI_API_KEY'}. Each picture is billed to it: about 1¢ a draft, and up to about 25¢ a finished one (more for portrait and landscape than square).` : 'No key. Make one at platform.openai.com › API keys and paste it here.' }
   const chatgpt = { ready: c.ready, note: c.note }
   const want = s.now.images
   if (want === 'off') return { chatgpt, openai, using: null, why: 'Making pictures is turned off in Media Stitch Web, under Settings › Pictures.' }
@@ -89,12 +114,13 @@ async function viaChatGPT(prompt: string): Promise<Buffer> {
   const dir = await mkdtemp(join(tmpdir(), 'media-stitch-image-'))
   try {
     // codex-retry, where it is installed, tries other models when the default one is busy.
-    const retry = join(homedir(), '.local/bin/codex-retry'), cmd = await stat(retry).then(() => retry, () => 'codex')
-    const r = await run(cmd, ['exec', '--skip-git-repo-check', '--ephemeral', '-s', 'workspace-write', '--', `Use $imagegen to generate ONE image: ${prompt} Copy the PNG into the current directory as picture.png`], { cwd: dir, seconds: 600 })
+    const retry = join(homedir(), '.local/bin/codex-retry')
+    const [cmd, pre] = !WIN && await stat(retry).then(() => true, () => false) ? [retry, []] : codexCommand()
+    const r = await run(cmd, [...pre, 'exec', '--skip-git-repo-check', '--ephemeral', '-s', 'workspace-write', '--', `Use $imagegen to generate ONE image: ${prompt} Copy the PNG into the current directory as picture.png`], { cwd: dir, seconds: 600 })
     const png = (await readdir(dir)).find(f => f === 'picture.png') ?? (await readdir(dir)).find(f => f.toLowerCase().endsWith('.png'))
     if (png) return await readFile(join(dir, png))
     if (/too many requests|429|usage limit|rate limit/i.test(r.out)) throw new Error('ChatGPT is busy or its image limit was reached. Try again in a few minutes, or add an OpenAI API key in Settings › Pictures.')
-    if (/not logged in|login/i.test(r.out)) { codexSeen = null; throw new Error('Codex is no longer signed in to ChatGPT. Run codex login in a terminal.') }
+    if (/not logged in|not signed in|please (run )?`?codex login|log in again|session (has )?expired/i.test(r.out)) { codexSeen = null; throw new Error('Codex is no longer signed in to ChatGPT. Run codex login in a terminal.') }
     throw new Error(`ChatGPT made no picture: ${r.out.trim().split('\n').slice(-3).join(' ').slice(0, 300) || 'no reason given'}`)
   } finally { await rm(dir, { recursive: true, force: true }) }
 }

@@ -161,7 +161,8 @@ export class Page {
   /** Show some ideas, and hear which the person wants. */
   ideas(doc: Doc, ideas: { name: string; about: string; board: string }[], best?: string): string {
     const job: Job = { id: newID(), done: Promise.resolve() }
-    job.done = this.ask({ kind: 'ideas', doc, ideas, best, job: job.id }, 3600).then(a => {
+    // A person may take all day: the wait ends when they answer or close the tab, not on a clock.
+    job.done = this.ask({ kind: 'ideas', doc, ideas, best, job: job.id }, 7 * 24 * 3600).then(a => {
       job.said = a.chosen !== undefined ? `They chose "${a.chosen}". Build that one.`
         : a.instead !== undefined ? `None of these. ${a.instead ? `They said: "${a.instead}". ` : ''}Show three different ones.`
         : 'They put off choosing. Ask them in chat, and do not build anything yet.'
