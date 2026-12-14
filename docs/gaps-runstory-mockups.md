@@ -12,3 +12,7 @@ Smaller notes:
 - `move_file` and `open_file` take `name`, not `file`; the error only says "expected string at name".
 - `crop` on a picture whose box has a different aspect ratio fills the box and cuts the picture, which isn't obvious from the prop's description.
 8. **Layer names aren't scoped to a board, and `in:` picks a same-named frame on another board without a warning.** Building board C with a frame named "Story thumb" (as on board A) put C's picture into A's frame; C showed an empty box. It should prefer the board being edited, or refuse an ambiguous name.
+
+## 9. Many SVGs exhaust the renderer, and it stays broken until the tab reloads
+`Media.loadImage` (src/web/media.ts) rasterizes every SVG at 2048 px on its long side, whatever size it is drawn, and keeps it for as long as the file is open. That is 16 MB of RGBA each, about 21 MB with mipmaps. The icon review sheets put 373 tinted SVGs in one file (about 8 GB), far past CanvasKit's 4 GB WebAssembly heap. The first failure was `RuntimeError: null function`. After that, every screenshot, on any board, failed with `memory access out of bounds` until the tab was reloaded.
+Fix: rasterize an SVG at the largest size any layer draws it (times 2 for zoom, capped at 2048, re-made larger when needed). Free images no board uses any more. On a WebAssembly RuntimeError, recreate CanvasKit instead of reusing the broken heap.
