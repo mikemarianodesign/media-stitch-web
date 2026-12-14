@@ -11,3 +11,4 @@
 Smaller notes:
 - `move_file` and `open_file` take `name`, not `file`; the error only says "expected string at name".
 - `crop` on a picture whose box has a different aspect ratio fills the box and cuts the picture, which isn't obvious from the prop's description.
+8. **Layer names aren't scoped to a board, and `in:` picks a same-named frame on another board without a warning.** Building board C with a frame named "Story thumb" (as on board A) put C's picture into A's frame; C showed an empty box. It should prefer the board being edited, or refuse an ambiguous name.
