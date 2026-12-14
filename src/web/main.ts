@@ -650,12 +650,24 @@ async function job(m: any) {
       toast(`Exported ${b.name}`)
     }
   } catch (e) {
-    toast(String(e))
-    await post(`/api/result/${m.id}`, { error: String(e) }).catch(() => {})
+    // A WebAssembly trap leaves CanvasKit's heap broken: every later draw fails too, on any board. Start afresh.
+    const broken = e instanceof WebAssembly.RuntimeError
+    toast(broken ? 'The renderer crashed, so the page is reloading' : String(e))
+    await post(`/api/result/${m.id}`, { error: broken ? `${e} (the renderer crashed; the tab is reloading, so try again in a few seconds)` : String(e) }).catch(() => {})
+    if (broken) location.reload()
   }
 }
 
 const events = new EventSource('/api/events')
+// The page this server started with. A restart from outside (the terminal, an agent) left the old page
+// running against the new server, its renderer and code both stale; reconnecting to a new one reloads.
+let serverStarted = 0
+events.onopen = () => {
+  fetch('/api/settings').then(r => r.json()).then((s: { started: number }) => {
+    if (serverStarted && s.started !== serverStarted) location.reload()
+    serverStarted = s.started
+  }).catch(() => {})
+}
 events.onmessage = e => {
   const m = JSON.parse(e.data)
   if (m.type === 'doc') {

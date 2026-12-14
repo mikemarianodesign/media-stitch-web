@@ -7,6 +7,12 @@ import type { Assets, Renderer } from '../render/skia.ts'
 import { premultipliedImage } from '../render/pixels.ts'
 
 type Frame = HTMLCanvasElement | OffscreenCanvas
+/** A vector's long side, in pixels, on the canvas and in screenshots: never less, never more. */
+const SVG_SMALLEST = 256, SVG_LARGEST = 2048
+/** Pixels per board point a picture is drawn ready for: a 2x screenshot, and room to zoom in. */
+const ZOOM = 4
+/** Bytes of decoded pictures (with mipmaps) kept before the least recently used go: a quarter of the 4 GB heap. */
+const BUDGET = 1 << 30
 const url = (file: string, project: string) => `/media/${encodeURIComponent(project)}/${encodeURIComponent(file)}`
 
 /** Not decode(): that waits for the page to be drawn, so in a hidden tab it never ends. */
@@ -22,6 +28,9 @@ export class Media {
   private renderer: Renderer
   private images = new Map<string, Promise<Image>>()
   private loaded = new Map<string, Image>()
+  /** The pixels across each loaded picture's long side, and when a board last asked for it: to size and evict by. */
+  private side = new Map<string, number>()
+  private used = new Map<string, number>()
   private tracks = new Map<string, Promise<InputVideoTrack>>()
   private sounds = new Map<string, Promise<AudioBuffer | null>>()
 
@@ -31,18 +40,31 @@ export class Media {
     if (project === this.project) return
     this.project = project
     for (const i of this.loaded.values()) i.delete()
-    for (const m of [this.images, this.loaded, this.tracks, this.sounds]) m.clear()
+    for (const m of [this.images, this.loaded, this.tracks, this.sounds, this.side, this.used]) m.clear()
   }
 
-  private loadImage(file: string): Promise<Image> {
+  /**
+   * `need` is the long side, in pixels, the largest layer showing it wants. A vector is drawn that large
+   * (it would go soft at its tiny declared size) and drawn again if a layer later wants it larger. It used
+   * to be drawn at 2048 whatever its size: 21 MB with mipmaps, so 373 icons on review sheets came to 8 GB,
+   * twice CanvasKit's 4 GB heap, and the renderer broke for good ("null function", then "memory access out
+   * of bounds" on every board). Exports past 2048 draw their own: see `sharp`.
+   */
+  private loadImage(file: string, need = SVG_LARGEST): Promise<Image> {
+    const svg = file.toLowerCase().endsWith('.svg')
+    const want = svg ? Math.min(SVG_LARGEST, Math.max(SVG_SMALLEST, Math.ceil(need))) : 0
     let p = this.images.get(file)
+    if (p && svg && want > (this.side.get(file) ?? Infinity)) p = undefined
     if (!p) {
+      const was = this.loaded.get(file)
       p = (async () => {
         const el = await element(url(file, this.project))
-        // A vector is drawn large first, or it is drawn at its tiny declared size and goes soft.
-        const k = file.toLowerCase().endsWith('.svg') ? 2048 / Math.max(el.naturalWidth, el.naturalHeight) : 1
+        const k = svg ? want / Math.max(el.naturalWidth, el.naturalHeight) : 1
         const img = this.pixels(el, el.naturalWidth * k, el.naturalHeight * k)
+        // The smaller one it replaces goes now: nothing holds an Image across an await, drawing looks it up.
+        if (was && this.loaded.get(file) === was) was.delete()
         this.loaded.set(file, img)
+        this.side.set(file, Math.max(img.width(), img.height()))
         return img
       })()
       this.images.set(file, p)
@@ -78,7 +100,32 @@ export class Media {
   }
 
   async loadImages(board: Board) {
-    await Promise.all(board.layers.filter(l => l.type === 'image' && l.media).map(l => this.loadImage(shownMedia(l)!).catch(() => {})))
+    // The largest any layer on the board draws each file, at the zoom a screenshot or a close look needs.
+    const need = new Map<string, number>()
+    for (const l of board.layers) {
+      const file = l.type === 'image' && shownMedia(l)
+      if (file) need.set(file, Math.max(need.get(file) ?? 0, Math.max(l.size[0], l.size[1]) * ZOOM))
+    }
+    const now = performance.now()
+    for (const file of need.keys()) this.used.set(file, now)
+    await Promise.all([...need].map(([file, n]) => this.loadImage(file, n).catch(() => {})))
+    this.evict(new Set(need.keys()))
+  }
+
+  /** Over budget, the pictures boards asked for longest ago go first; never the ones `keep` names. */
+  private evict(keep: Set<string>) {
+    const bytes = (i: Image) => i.width() * i.height() * 4 * 4 / 3
+    let total = 0
+    for (const i of this.loaded.values()) total += bytes(i)
+    if (total <= BUDGET) return
+    for (const file of [...this.loaded.keys()].sort((a, b) => (this.used.get(a) ?? 0) - (this.used.get(b) ?? 0))) {
+      if (total <= BUDGET) break
+      if (keep.has(file)) continue
+      const img = this.loaded.get(file)!
+      total -= bytes(img)
+      img.delete()
+      for (const m of [this.loaded, this.images, this.side, this.used]) m.delete(file)
+    }
   }
 
   /** An SVG drawn at as many pixels as an export needs, rather than the 2048 the canvas uses. Not kept: it is for one export. */
