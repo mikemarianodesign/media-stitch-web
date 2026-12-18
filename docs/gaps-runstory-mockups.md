@@ -20,4 +20,4 @@ Fix: rasterize an SVG at the largest size any layer draws it (times 2 for zoom, 
 ## 10. Watch faces (Dec 17 2026) — added while mocking up a segmented-ring face
 Dashed strokes (`stroke.dash`, fitted to a ring a whole number of times), gradient text (`textFill`), outlines cut away
 inside the letters (hollow text, no lines where a variable font's shapes overlap), and font styles from variable axes
-(`Doto Rounded`, Material Symbols "... Filled"). Still missing: a halftone effect whose dots shrink across the letters.
+(`Doto Rounded`, Material Symbols "... Filled"). Halftone (any layer as a dot grid sized by coverage, shrinking one way) added the same day.

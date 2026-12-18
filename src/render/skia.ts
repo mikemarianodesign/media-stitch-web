@@ -6,6 +6,7 @@ import { inverse, matrix, sliced, through, tilted, uncropped } from '../core/geo
 import { scene } from '../core/frames.ts'
 import { rgba } from '../core/keyframes.ts'
 import { colorEffect, colorUniforms, recoloured } from './color.ts'
+import { halftoneEffect, halftoneUniforms } from './halftone.ts'
 import { childIndex, isVisible, type Board, type Fill, type Layer } from '../core/model.ts'
 
 export interface Assets {
@@ -43,11 +44,13 @@ export class Renderer {
   readonly ck: CanvasKit
   private fonts: TypefaceFontProvider
   private recolour: RuntimeEffect
+  private halftone: RuntimeEffect
   readonly families = new Set<string>()
 
   constructor(ck: CanvasKit) {
     this.ck = ck
     this.recolour = colorEffect(ck)
+    this.halftone = halftoneEffect(ck)
     this.fonts = ck.TypefaceFontProvider.Make()
   }
 
@@ -124,6 +127,34 @@ export class Renderer {
     p.setBlendMode(this.blend(l))
     canvas.drawImageRectOptions(s.keep(sheet.makeImageSnapshot()), ck.XYWHRect(0, 0, W, H), ck.XYWHRect(x0, y0, W / k, H / k), ck.FilterMode.Linear, ck.MipmapMode.None, p)
   }
+  /** The layer drawn flat, as a picture at the size it will be seen, then shown as dots. */
+  private drawHalftone(s: Scope, surface: Surface, canvas: Canvas, l: Layer, assets: Assets, contents: (c: Canvas) => void) {
+    const ck = this.ck, [w, h] = l.size, ht = l.halftone!
+    const flat: Layer = { ...l, center: [0, 0], rotation: 0, rotateX: 0, rotateY: 0, scale: 1, blend: 'normal', opacity: 1, halftone: null, anchor: [0.5, 0.5] }
+    const m = [...canvas.getTotalMatrix()], k0 = this.density * Math.sqrt(Math.abs(m[0]! * m[4]! - m[1]! * m[3]!)) || 1
+    const edge = (l.type === 'text' ? l.fontSize * 0.4 : 0) + (l.stroke?.width ?? 0) * 2 + l.blur * 3 + ht.size
+    const [x0, y0, x1, y1] = [-w / 2 - edge, -h / 2 - edge, w / 2 + edge, h / 2 + edge]
+    const k = Math.min(k0, 4096 / Math.max(x1 - x0, y1 - y0)), W = Math.ceil((x1 - x0) * k), H = Math.ceil((y1 - y0) * k)
+    if (!(W > 0 && H > 0)) return
+    const was = this.density
+    this.density = k
+    const sheet = s.keep(surface.makeSurface({ ...surface.imageInfo(), width: W, height: H, alphaType: ck.AlphaType.Premul })), c = sheet.getCanvas()
+    c.clear(ck.TRANSPARENT)
+    c.scale(k, k)
+    c.translate(-x0, -y0)
+    this.drawLayer(s, surface, c, flat, assets, contents)
+    sheet.flush()
+    this.density = was
+    const image = s.keep(sheet.makeImageSnapshot())
+    const picture = s.keep(image.makeShaderOptions(ck.TileMode.Decal, ck.TileMode.Decal, ck.FilterMode.Linear, ck.MipmapMode.None,
+      ck.Matrix.multiply(ck.Matrix.translated(x0, y0), ck.Matrix.scaled(1 / k, 1 / k))))
+    const p = s.keep(new ck.Paint())
+    p.setAntiAlias(true)
+    p.setAlphaf(l.opacity)
+    p.setBlendMode(this.blend(l))
+    p.setShader(s.keep(this.halftone.makeShaderWithChildren(halftoneUniforms(w, h, ht.size, ht.angle, ht.fade, 1 / k0), [picture])))
+    canvas.drawRect(ck.LTRBRect(x0, y0, x1, y1), p)
+  }
   private blend({ blend }: Layer) {
     const { BlendMode: B } = this.ck
     return { normal: B.SrcOver, multiply: B.Multiply, screen: B.Screen, overlay: B.Overlay, plus: B.Plus }[blend]
@@ -139,6 +170,7 @@ export class Renderer {
     canvas.save()
     // Scale, turn and tilt about the anchor.
     canvas.concat(place)
+    if (l.halftone) { this.drawHalftone(s, surface, canvas, l, assets, contents); canvas.restore(); return }
 
     const glass = l.backgroundBlur > 0.05 && (l.type === 'rectangle' || l.type === 'ellipse' || (l.type === 'frame' && !l.mask))
     if (glass) {

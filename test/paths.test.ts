@@ -86,3 +86,12 @@ test('dash and gradient text are kept', () => {
   assert.deepEqual(doc.boards[0]!.layers[0]!.stroke!.dash, [30, 8])
   assert.equal(doc.boards[0]!.layers[1]!.textFill!.colors[1], '#FFB000')
 })
+
+test('halftone takes its three dials, and only those', () => {
+  const { doc, outcomes } = run([
+    { op: 'add', type: 'text', props: { name: 'h', text: '08', halftone: { size: 7, fade: 0.85 } } },
+    { op: 'set', layer: 'h', props: { halftone: { shape: 'star' } } },
+  ])
+  assert.deepEqual(outcomes.map(o => o.ok), [true, false])
+  assert.deepEqual(doc.boards[0]!.layers[0]!.halftone, { size: 7, angle: -90, fade: 0.85 })
+})

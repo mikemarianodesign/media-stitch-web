@@ -22,6 +22,10 @@ export const GREEN: GreenScreen = { color: '#00B140', reach: 0.6, soft: 0.3, spi
  *  at a cornerScale of 1, a pixel of a corner is a point on the board. */
 export interface Slice { left: number; top: number; right: number; bottom: number; cornerScale: number; center: 'stretch' | 'tile' }
 export const SLICE: Slice = { left: 0.25, top: 0.25, right: 0.25, bottom: 0.25, cornerScale: 1, center: 'stretch' }
+/** Drawn as dots `size` apart, each as big as the layer is solid there, getting smaller by `fade` (0 to 1) towards `angle`
+ *  (0 right, 90 down): a halftone print. */
+export interface Halftone { size: number; angle: number; fade: number }
+export const HALFTONE: Halftone = { size: 8, angle: -90, fade: 0.8 }
 export const TINTS = ['flat', 'color', 'multiply', 'screen', 'overlay'] as const
 export interface Tint { color: string; mode: (typeof TINTS)[number] }
 /** A look is only where the dials are, so it can be changed from there. */
@@ -128,6 +132,7 @@ export interface Layer extends Animatable {
   cutoutOn: boolean
   greenScreen: GreenScreen | null
   tint: Tint | null
+  halftone: Halftone | null
   mediaDuration: number
   mediaSize: [number, number]
   /** Hold this moment of the footage, in its own seconds. */
@@ -190,7 +195,7 @@ export function newLayer(type: LayerType, board: Board): Layer {
     align: 'center', lineHeight: 1.1, letterSpacing: 0,
     reveal: 1, revealStyle: null, revealUnit: 'word', path: type === 'path' ? 'M0 0 C 100 -60 200 60 300 0' : null, pathReverse: false, pathOffset: 0, bend: 0, textFill: null, drawFrom: 0, drawTo: 1,
     media: null, sizing: 'fill', slice: null, mediaDuration: 0, mediaSize: [0, 0], freezeAt: null, crop: [0, 0, 1, 1], trimStart: 0, speed: 1, muted: false, volume: 1,
-    cutout: null, cutoutOn: false, greenScreen: null, tint: null, ...FILTERS.none!, tintAmount: 1,
+    cutout: null, cutoutOn: false, greenScreen: null, tint: null, halftone: null, ...FILTERS.none!, tintAmount: 1,
     start: 0, end: null, keys: [],
   }
 }

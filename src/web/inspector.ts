@@ -27,7 +27,7 @@ export function inspector() {
   const l = ls[0]
   const kind = (f: Fill) => typeof f === 'string' ? 'solid' : `${f.kind}${f.colors.length}`
   const key = app.key && l?.keys.find(k => Math.abs(k.time - app.key!.time) < 0.01)
-  const next = JSON.stringify([b.id, ls.map(l => l.id), l && ls.length === 1 && alike(l).length > 1, l && [l.type, kind(now(l).fill), !!l.stroke, !!l.shadow, !!l.greenScreen, !!l.tint, !!l.slice, l.revealStyle, l.path !== null, l.textFill?.kind ?? null, l.textFill?.colors.length ?? 0, l.freezeAt !== null, animated(l), l.layout && [l.layout.flow, l.layout.hug], parentOf(l)?.layout?.hug], l ? 0 : [kind(b.background), !!b.beat], key && [app.key, Object.keys(key.values)], doc()?.boards.length])
+  const next = JSON.stringify([b.id, ls.map(l => l.id), l && ls.length === 1 && alike(l).length > 1, l && [l.type, kind(now(l).fill), !!l.stroke, !!l.shadow, !!l.halftone, !!l.greenScreen, !!l.tint, !!l.slice, l.revealStyle, l.path !== null, l.textFill?.kind ?? null, l.textFill?.colors.length ?? 0, l.freezeAt !== null, animated(l), l.layout && [l.layout.flow, l.layout.hug], parentOf(l)?.layout?.hug], l ? 0 : [kind(b.background), !!b.beat], key && [app.key, Object.keys(key.values)], doc()?.boards.length])
   if (next === shape) { for (const r of refreshers) r(); return }
   shape = next
   refreshers = []
@@ -402,6 +402,11 @@ function layerPanel(chosen: Layer[]): HTMLElement[] {
       pair(box('more_horiz', 'Dash length (0 for a solid line)', number(() => first().stroke?.dash?.[0] ?? 0, v => set({ stroke: { ...first().stroke, dash: v > 0 ? [v, first().stroke?.dash?.[1] ?? v] : null } }), { min: 0 })),
         box('space_bar', 'Gap between dashes', number(() => first().stroke?.dash?.[1] ?? 0, v => set({ stroke: { ...first().stroke, dash: [first().stroke?.dash?.[0] || 10, v] } }), { min: 0 })))] : [])] : [],
     l.stroke ? minus(text ? 'Remove the outline' : 'Remove the stroke', () => set({ stroke: null })) : plus(text ? 'Add an outline' : 'Add a stroke', () => set({ stroke: { color: '#000000', width: 4 } }))))
+  if (one && visual) out.push(section('Halftone', l.halftone ? [
+    pair(box('grid_on', 'Dot spacing', number(() => first().halftone?.size ?? 8, v => set({ halftone: { size: v } }), { min: 2, max: 200 })),
+      box('rotate_right', 'Dots get smaller towards (degrees: 0 right, 90 down, -90 up)', number(() => first().halftone?.angle ?? -90, v => set({ halftone: { angle: v } })))),
+    pair(box('gradient', 'How much smaller (%)', number(() => (first().halftone?.fade ?? 0) * 100, v => set({ halftone: { fade: v / 100 } }), { min: 0, max: 100 })), null)] : [],
+    l.halftone ? minus('Remove the halftone', () => set({ halftone: null })) : plus('Draw it as halftone dots', () => set({ halftone: {} }))))
   if (one && visual) out.push(section('Shadow', l.shadow ? [
     colour(() => first().shadow?.color ?? '#000000', v => edits({ shadow: { ...first().shadow, color: v } })),
     pair(...(['x', 'y'] as const).map(p => box(p.toUpperCase(), p === 'x' ? 'Across' : 'Down', number(() => first().shadow?.[p] ?? 0, v => set({ shadow: { ...first().shadow, [p]: v } })))),

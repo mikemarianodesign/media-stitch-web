@@ -5,7 +5,7 @@ import { animated, quantize, resolve, setKey, valueAt } from './keyframes.ts'
 import { inSeconds, type Beat } from './beat.ts'
 import { reparent } from './frames.ts'
 import { bounds } from './geometry.ts'
-import { ADJUST, BLENDS, FILTERS, GREEN, TINTS, FPS, LAYOUT, SLICE, PRESETS, boardSize, ancestors, layerEnd, subtree, tidy, tops, type Layout, newID, sourceTime, newBoard, newLayer, type Animatable, type Board, type Doc, type Easing, type Fill, type Layer, type LayerType, type Prop, type Reveal } from './model.ts'
+import { ADJUST, BLENDS, FILTERS, GREEN, TINTS, FPS, LAYOUT, SLICE, HALFTONE, PRESETS, boardSize, ancestors, layerEnd, subtree, tidy, tops, type Layout, newID, sourceTime, newBoard, newLayer, type Animatable, type Board, type Doc, type Easing, type Fill, type Layer, type LayerType, type Prop, type Reveal } from './model.ts'
 
 export interface Outcome { ok: boolean; message: string; id?: string; ids?: string[] }
 class Refusal extends Error {}
@@ -60,6 +60,7 @@ function enlarge(l: Layer, by: number, [x, y]: [number, number]) {
   }
   if (l.stroke) l.stroke = { ...l.stroke, width: n(l.stroke.width), ...(l.stroke.dash ? { dash: [n(l.stroke.dash[0]), n(l.stroke.dash[1])] as [number, number] } : {}) }
   if (l.shadow) l.shadow = { ...l.shadow, x: n(l.shadow.x), y: n(l.shadow.y), blur: n(l.shadow.blur) }
+  if (l.halftone) l.halftone = { ...l.halftone, size: n(l.halftone.size) }
   if (l.slice) l.slice = { ...l.slice, cornerScale: clamp(l.slice.cornerScale * by, 0.05, 8) }
   if (l.layout) l.layout = { ...l.layout, gap: n(l.layout.gap), padding: [n(l.layout.padding[0]), n(l.layout.padding[1])] }
 }
@@ -727,6 +728,16 @@ export function setProps(l: Layer, props: any, t: number) {
         break
       }
       case 'pathReverse': l.pathReverse = bool(v, k); break
+      case 'halftone': {
+        if (v === null) { l.halftone = null; break }
+        if (l.type === 'audio') refuse('halftone is for what can be seen')
+        if (typeof v !== 'object') refuse('halftone: {size, angle, fade} or null')
+        const odd = Object.keys(v).find(p => !(p in HALFTONE))
+        if (odd) refuse(`halftone has no ${odd}; it takes size, angle and fade`)
+        const c = { ...HALFTONE, ...l.halftone, ...v }
+        l.halftone = { size: clamp(num(c.size, 'size'), 2, 200), angle: num(c.angle, 'angle'), fade: clamp(num(c.fade, 'fade'), 0, 1) }
+        break
+      }
       case 'textFill': {
         if (v === null) { l.textFill = null; break }
         if (l.type !== 'text') refuse('textFill is for text')
