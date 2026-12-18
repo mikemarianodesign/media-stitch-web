@@ -24,8 +24,8 @@ export interface Slice { left: number; top: number; right: number; bottom: numbe
 export const SLICE: Slice = { left: 0.25, top: 0.25, right: 0.25, bottom: 0.25, cornerScale: 1, center: 'stretch' }
 /** Drawn as dots `size` apart, each as big as the layer is solid there, getting smaller by `fade` (0 to 1) towards `angle`
  *  (0 right, 90 down): a halftone print. */
-export interface Halftone { size: number; angle: number; fade: number }
-export const HALFTONE: Halftone = { size: 8, angle: -90, fade: 0.8 }
+export interface Halftone { size: number; angle: number; fade: number; shape?: 'circle' | 'square' }
+export const HALFTONE: Halftone = { size: 8, angle: -90, fade: 0.8, shape: 'circle' }
 export const TINTS = ['flat', 'color', 'multiply', 'screen', 'overlay'] as const
 export interface Tint { color: string; mode: (typeof TINTS)[number] }
 /** A look is only where the dials are, so it can be changed from there. */

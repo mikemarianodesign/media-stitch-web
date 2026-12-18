@@ -732,11 +732,12 @@ export function setProps(l: Layer, props: any, t: number) {
       case 'halftone': {
         if (v === null) { l.halftone = null; break }
         if (l.type === 'audio') refuse('halftone is for what can be seen')
-        if (typeof v !== 'object') refuse('halftone: {size, angle, fade} or null')
+        if (typeof v !== 'object') refuse('halftone: {size, angle, fade, shape} or null')
         const odd = Object.keys(v).find(p => !(p in HALFTONE))
-        if (odd) refuse(`halftone has no ${odd}; it takes size, angle and fade`)
+        if (odd) refuse(`halftone has no ${odd}; it takes size, angle, fade and shape`)
         const c = { ...HALFTONE, ...l.halftone, ...v }
         l.halftone = { size: clamp(num(c.size, 'size'), 2, 200), angle: num(c.angle, 'angle'), fade: clamp(num(c.fade, 'fade'), 0, 1) }
+        if (c.shape !== undefined && c.shape !== 'circle') l.halftone.shape = oneOf<'circle' | 'square'>(c.shape, ['circle', 'square'], 'shape')
         break
       }
       case 'textFill': {

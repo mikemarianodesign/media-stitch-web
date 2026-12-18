@@ -94,4 +94,5 @@ test('halftone takes its three dials, and only those', () => {
   ])
   assert.deepEqual(outcomes.map(o => o.ok), [true, false])
   assert.deepEqual(doc.boards[0]!.layers[0]!.halftone, { size: 7, angle: -90, fade: 0.85 })
+  assert.equal(run([{ op: 'add', type: 'text', props: { halftone: { shape: 'square' } } }]).doc.boards[0]!.layers[0]!.halftone!.shape, 'square')
 })

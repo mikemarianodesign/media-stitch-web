@@ -406,7 +406,8 @@ function layerPanel(chosen: Layer[]): HTMLElement[] {
   if (one && visual) out.push(section('Halftone', l.halftone ? [
     pair(box('grid_on', 'Dot spacing', number(() => first().halftone?.size ?? 8, v => set({ halftone: { size: v } }), { min: 2, max: 200 })),
       box('rotate_right', 'Dots get smaller towards (degrees: 0 right, 90 down, -90 up)', number(() => first().halftone?.angle ?? -90, v => set({ halftone: { angle: v } })))),
-    pair(box('gradient', 'How much smaller (%)', number(() => (first().halftone?.fade ?? 0) * 100, v => set({ halftone: { fade: v / 100 } }), { min: 0, max: 100 })), null)] : [],
+    pair(box('gradient', 'How much smaller (%)', number(() => (first().halftone?.fade ?? 0) * 100, v => set({ halftone: { fade: v / 100 } }), { min: 0, max: 100 })),
+      box('category', 'Dot shape', choice(['circle', 'square'], () => first().halftone?.shape ?? 'circle', v => set({ halftone: { shape: v } }))))] : [],
     l.halftone ? minus('Remove the halftone', () => set({ halftone: null })) : plus('Draw it as halftone dots', () => set({ halftone: {} }))))
   if (one && visual) out.push(section('Shadow', l.shadow ? [
     colour(() => first().shadow?.color ?? '#000000', v => edits({ shadow: { ...first().shadow, color: v } })),

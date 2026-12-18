@@ -152,7 +152,7 @@ export class Renderer {
     p.setAntiAlias(true)
     p.setAlphaf(l.opacity)
     p.setBlendMode(this.blend(l))
-    p.setShader(s.keep(this.halftone.makeShaderWithChildren(halftoneUniforms(w, h, ht.size, ht.angle, ht.fade, 1 / k0), [picture])))
+    p.setShader(s.keep(this.halftone.makeShaderWithChildren(halftoneUniforms(w, h, ht.size, ht.angle, ht.fade, 1 / k0, ht.shape === 'square'), [picture])))
     canvas.drawRect(ck.LTRBRect(x0, y0, x1, y1), p)
   }
   private blend({ blend }: Layer) {
