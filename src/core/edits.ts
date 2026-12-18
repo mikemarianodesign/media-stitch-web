@@ -665,6 +665,7 @@ export function setProps(l: Layer, props: any, t: number) {
     if (KEYABLE.has(k)) continue
     switch (k) {
       case 'name': case 'text': case 'font': l[k] = str(v, k); break
+      case 'tabular': l.tabular = bool(v, k); if (l.tabular && l.type !== 'text') refuse('tabular is for text'); break
       case 'hidden': case 'locked': case 'muted': case 'clip': case 'mask': case 'cutoutOn': case 'fillWidth': case 'fillHeight': l[k] = bool(v, k); break
       case 'weight': l.weight = clamp(num(v, k), 100, 900); break
       case 'lineHeight': case 'letterSpacing': l[k] = num(v, k); break

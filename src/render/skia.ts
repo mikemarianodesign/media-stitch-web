@@ -363,7 +363,7 @@ export class Renderer {
     const L = m.length(), closed = m.isClosed() || l.path === 'circle'
     const line: Layer = { ...l, text: l.text.replace(/\s*\n\s*/g, ' '), size: [100_000, 1], align: 'left' }
     let p = s.keep(this.paragraph(line))
-    const width = p.getLongestLine(), baseline = p.getLineMetrics()[0]?.baseline ?? l.fontSize
+    const width = p.getLongestLine() - l.letterSpacing / 100 * l.fontSize, baseline = p.getLineMetrics()[0]?.baseline ?? l.fontSize
     // A gradient goes over the words, not the room they were measured in.
     if (l.textFill) { line.size = [width + 1, 1]; p = s.keep(this.paragraph(line)) }
     const under = outline && s.keep(this.paragraph(line, outline))
@@ -438,6 +438,13 @@ export class Renderer {
   private texts = new WeakMap<Paragraph, string>()
   private widths = new WeakMap<Paragraph, number>()
 
+  /** Skia spaces letters out after each one, the last too, so centred or right-aligned words would sit off by that much
+   *  (or half of it): this is how far to move them back. */
+  private trailing(l: Layer) {
+    const after = l.letterSpacing / 100 * l.fontSize
+    return l.align === 'center' ? after / 2 : l.align === 'right' ? after : 0
+  }
+
   /** `outline`: a paint to draw the letters with instead of their colour. */
   private paragraph(l: Layer, outline?: Paint): Paragraph {
     const ck = this.ck, W = ck.FontWeight
@@ -447,6 +454,7 @@ export class Renderer {
       fontStyle: { weight: weights[Math.round(l.weight / 100) - 1]! },
       heightMultiplier: l.lineHeight, halfLeading: true,
       letterSpacing: l.letterSpacing / 100 * l.fontSize,
+      ...(l.tabular ? { fontFeatures: [{ name: 'tnum', value: 1 }] } : {}),
     }
     const style = new ck.ParagraphStyle({ textAlign: { left: ck.TextAlign.Left, center: ck.TextAlign.Center, right: ck.TextAlign.Right }[l.align], textStyle })
     const b = ck.ParagraphBuilder.MakeFromFontProvider(style, this.fonts)
@@ -478,7 +486,7 @@ export class Renderer {
   private sizes = new Map<string, { width: number; height: number }>()
   /** Asked for on every frame, about words that mostly stay the same. */
   readonly textSize = (l: Layer, width: number | null) => {
-    const key = JSON.stringify([l.text, l.font, l.weight, l.fontSize, l.lineHeight, l.letterSpacing, width])
+    const key = JSON.stringify([l.text, l.font, l.weight, l.fontSize, l.lineHeight, l.letterSpacing, l.tabular, width])
     let m = this.sizes.get(key)
     if (!m) {
       const p = this.paragraph({ ...l, size: [width ?? 100_000, 1] })
@@ -518,7 +526,7 @@ export class Renderer {
       canvas.restore()
       return
     }
-    const x = -l.size[0] / 2, y = -p.getHeight() / 2
+    const x = -l.size[0] / 2 + this.trailing(l), y = -p.getHeight() / 2
     if (!l.revealStyle || l.reveal >= 1) {
       this.letters(s, canvas, l, p, outline && s.keep(this.paragraph(l, outline)), x, y)
       return
