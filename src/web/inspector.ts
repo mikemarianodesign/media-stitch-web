@@ -27,7 +27,7 @@ export function inspector() {
   const l = ls[0]
   const kind = (f: Fill) => typeof f === 'string' ? 'solid' : `${f.kind}${f.colors.length}`
   const key = app.key && l?.keys.find(k => Math.abs(k.time - app.key!.time) < 0.01)
-  const next = JSON.stringify([b.id, ls.map(l => l.id), l && ls.length === 1 && alike(l).length > 1, l && [l.type, kind(now(l).fill), !!l.stroke, !!l.shadow, !!l.greenScreen, !!l.tint, !!l.slice, l.revealStyle, l.freezeAt !== null, animated(l), l.layout && [l.layout.flow, l.layout.hug], parentOf(l)?.layout?.hug], l ? 0 : [kind(b.background), !!b.beat], key && [app.key, Object.keys(key.values)], doc()?.boards.length])
+  const next = JSON.stringify([b.id, ls.map(l => l.id), l && ls.length === 1 && alike(l).length > 1, l && [l.type, kind(now(l).fill), !!l.stroke, !!l.shadow, !!l.greenScreen, !!l.tint, !!l.slice, l.revealStyle, l.path !== null, l.freezeAt !== null, animated(l), l.layout && [l.layout.flow, l.layout.hug], parentOf(l)?.layout?.hug], l ? 0 : [kind(b.background), !!b.beat], key && [app.key, Object.keys(key.values)], doc()?.boards.length])
   if (next === shape) { for (const r of refreshers) r(); return }
   shape = next
   refreshers = []
@@ -173,7 +173,7 @@ function colour(read: () => string, write: (v: string) => any[], extra?: HTMLEle
 
 function fillFields(read: () => Fill, write: (f: Fill) => any[]): HTMLElement[] {
   const f = read(), g = f as Gradient
-  const type = box('contrast', 'Fill type', choice(['solid', 'linear', 'radial'], () => { const f = read(); return typeof f === 'string' ? 'solid' : f.kind ?? 'linear' }, v => {
+  const type = box('contrast', 'Fill type', choice(['solid', 'linear', 'radial', 'sweep'], () => { const f = read(); return typeof f === 'string' ? 'solid' : f.kind ?? 'linear' }, v => {
     const f = read()
     if (v === 'solid') commit(write(typeof f === 'string' ? f : f.colors[0]!))
     else if (typeof f === 'string') commit(write({ colors: [f, '#' + f.replace('#', '').slice(0, 6).padEnd(6, '0') + '00'], angle: 90, kind: v as any }))
@@ -313,6 +313,10 @@ function layerPanel(chosen: Layer[]): HTMLElement[] {
       const l = first(), fresh = !animated(l).includes('reveal')
       commit([{ op: 'set', layer: l.id, props: { revealStyle: v } }, ...(fresh ? [{ op: 'animate', layer: l.id, at: l.start, duration: Math.min(0.8, layerEnd(l, board()!) - l.start), from: { reveal: 0 }, to: { reveal: 1 }, easing: 'easeOut' }] : [])])
     })),
+    one && field('On a path', choice(['none', 'circle', 'circle, reversed', ...(l.path && l.path !== 'circle' ? ['custom'] : [])],
+      () => !first().path ? 'none' : first().path !== 'circle' ? 'custom' : first().pathReverse ? 'circle, reversed' : 'circle',
+      v => v === 'custom' ? undefined : set(v === 'none' ? { path: null } : { path: 'circle', pathReverse: v !== 'circle' }))),
+    one && l.path ? pair(pct('rotate_right', 'Along the path', 'pathOffset'), box('swap_horiz', 'Go the other way', check(() => first().pathReverse, v => set({ pathReverse: v })))) : null,
     one && l.revealStyle ? pair(box('title', 'Reveal by', choice(['word', 'character', 'line'], () => first().revealUnit, v => set({ revealUnit: v }))), pct('animation', 'Revealed', 'reveal')) : null]))
   if (picture) {
     const b = iconButton('crop', 'Crop (C, or double-click the picture)', () => actions.crop())
@@ -381,7 +385,7 @@ function layerPanel(chosen: Layer[]): HTMLElement[] {
   if (visual) out.push(section('Appearance', [
     pair(pct('opacity', 'Opacity', 'opacity'), num('blur_circular', 'Blur', 'blur', { min: 0 })),
     pair(box('contrast', 'Blend mode', choice([...BLENDS], () => first().blend, v => set({ blend: v }))), boxy ? num('rounded_corner', 'Corner radius', 'cornerRadius', { min: 0 }) : null)]))
-  if (one && (l.type === 'rectangle' || l.type === 'ellipse' || l.type === 'frame')) out.push(section('Fill', fillFields(() => cur().fill, f => edits({ fill: f })), diamond('fill')))
+  if (one && (l.type === 'rectangle' || l.type === 'ellipse' || l.type === 'path' || l.type === 'frame')) out.push(section('Fill', fillFields(() => cur().fill, f => edits({ fill: f })), diamond('fill')))
   if (one && (l.type === 'rectangle' || l.type === 'ellipse' || l.type === 'frame')) out.push(section('Background blur', [pair(
     box('blur_linear', 'Blur what is behind it', number(() => cur().backgroundBlur, v => {
       // Behind a solid fill there is nothing to be seen, so the first time it is made see-through.
@@ -390,8 +394,10 @@ function layerPanel(chosen: Layer[]): HTMLElement[] {
       set({ backgroundBlur: v, ...(solid && v ? { fill: six + '66' } : {}) })
     }, { min: 0 }), diamond('backgroundBlur')), null)]))
   if (one && visual) out.push(section(text ? 'Outline' : 'Stroke', l.stroke ? [
-    colour(() => first().stroke?.color ?? '#000000', v => edits({ stroke: { ...first().stroke, color: v } })),
-    pair(box('line_weight', text ? 'Outline width' : 'Stroke width', number(() => first().stroke?.width ?? 0, v => set({ stroke: { ...first().stroke, width: v } }), { min: 0 })))] : [],
+    colour(() => { const c = first().stroke?.color ?? '#000000'; return typeof c === 'string' ? c : c.colors[0]! }, v => edits({ stroke: { ...first().stroke, color: v } })),
+    pair(box('line_weight', text ? 'Outline width' : 'Stroke width', number(() => first().stroke?.width ?? 0, v => set({ stroke: { ...first().stroke, width: v } }), { min: 0 })),
+      text ? null : box('line_end', 'Ends', choice(['butt', 'round', 'square'], () => first().stroke?.cap ?? 'butt', v => set({ stroke: { ...first().stroke, cap: v } }), s => ({ butt: 'Flat', round: 'Round', square: 'Square' })[s]!))),
+    ...(one && ['rectangle', 'ellipse', 'path'].includes(l.type) ? [pair(pct('line_start', 'Drawn from', 'drawFrom'), pct('line_end_arrow', 'Drawn to', 'drawTo', 1000))] : [])] : [],
     l.stroke ? minus(text ? 'Remove the outline' : 'Remove the stroke', () => set({ stroke: null })) : plus(text ? 'Add an outline' : 'Add a stroke', () => set({ stroke: { color: '#000000', width: 4 } }))))
   if (one && visual) out.push(section('Shadow', l.shadow ? [
     colour(() => first().shadow?.color ?? '#000000', v => edits({ shadow: { ...first().shadow, color: v } })),

@@ -7,7 +7,7 @@ import { icon } from './icons.ts'
 import { dropOn, fold, listed, type Row } from './tree.ts'
 import { app, board, change, changed, commit, drop, preview, rewind, select } from './state.ts'
 
-export const TYPE_ICON: Record<Layer['type'], string> = { text: 'title', rectangle: 'crop_square', ellipse: 'circle', image: 'image', video: 'movie', audio: 'music_note', frame: 'tag' }
+export const TYPE_ICON: Record<Layer['type'], string> = { text: 'title', rectangle: 'crop_square', ellipse: 'circle', path: 'gesture', image: 'image', video: 'movie', audio: 'music_note', frame: 'tag' }
 /** An SVG is drawn with its own icon: it stays sharp at any size, and that is worth knowing before exporting it big. */
 export const isVector = (l: Layer) => l.type === 'image' && !!shownMedia(l)?.toLowerCase().endsWith('.svg')
 export const layerIcon = (l: Layer) => isVector(l) ? 'vector' : TYPE_ICON[l.type]

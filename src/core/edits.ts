@@ -5,7 +5,7 @@ import { animated, quantize, resolve, setKey, valueAt } from './keyframes.ts'
 import { inSeconds, type Beat } from './beat.ts'
 import { reparent } from './frames.ts'
 import { bounds } from './geometry.ts'
-import { ADJUST, BLENDS, FILTERS, GREEN, TINTS, FPS, LAYOUT, SLICE, PRESETS, ancestors, layerEnd, subtree, tidy, tops, type Layout, newID, sourceTime, newBoard, newLayer, type Animatable, type Board, type Doc, type Easing, type Fill, type Layer, type LayerType, type Prop, type Reveal } from './model.ts'
+import { ADJUST, BLENDS, FILTERS, GREEN, TINTS, FPS, LAYOUT, SLICE, PRESETS, boardSize, ancestors, layerEnd, subtree, tidy, tops, type Layout, newID, sourceTime, newBoard, newLayer, type Animatable, type Board, type Doc, type Easing, type Fill, type Layer, type LayerType, type Prop, type Reveal } from './model.ts'
 
 export interface Outcome { ok: boolean; message: string; id?: string; ids?: string[] }
 class Refusal extends Error {}
@@ -68,7 +68,7 @@ function perform(doc: Doc, e: any, file?: Imported | string): { message: string;
   switch (e.op) {
     case 'add': {
       const b = home(doc, e)
-      if (!['text', 'rectangle', 'ellipse', 'frame'].includes(e.type)) refuse('type is text, rectangle, ellipse or frame; for a file, op import')
+      if (!['text', 'rectangle', 'ellipse', 'path', 'frame'].includes(e.type)) refuse('type is text, rectangle, ellipse, path or frame; for a file, op import')
       const l = newLayer(e.type as LayerType, b), f = holder(b, e.in)
       if (f) l.center = [f.size[0] / 2, f.size[1] / 2]
       // In a layout, words are as big as they are unless told otherwise.
@@ -343,6 +343,7 @@ function perform(doc: Doc, e: any, file?: Imported | string): { message: string;
         doc.boards.splice(to, 0, b)
       }
       if (e.preset !== undefined) [b.width, b.height] = preset(e.preset)
+      if (e.size !== undefined) [b.width, b.height] = nums(e.size, 2, 'size').map(n => Math.round(clamp(n, 16, 4096))) as [number, number]
       return { message: b.name }
     }
     case 'addBoard': {
@@ -396,7 +397,7 @@ const list = (v: any): any[] => Array.isArray(v) && v.length <= 1000 ? v : refus
 
 /** A layer off the clipboard, which anything may have written: every value is checked as an edit's would be. */
 function revive(raw: any, b: Board): Layer {
-  const type = oneOf(raw?.type, ['text', 'rectangle', 'ellipse', 'image', 'video', 'audio', 'frame'] as const, 'type')
+  const type = oneOf(raw?.type, ['text', 'rectangle', 'ellipse', 'path', 'image', 'video', 'audio', 'frame'] as const, 'type')
   const l = newLayer(type, b), { id, type: _, parent, keys, media, mediaDuration, mediaSize, cutout, ...props } = raw
   if (type === 'image' || type === 'video' || type === 'audio') {
     if (typeof media !== 'string' || !isMediaName(media)) refuse('media: a file name')
@@ -537,7 +538,8 @@ function fill(v: any): Fill {
   if (typeof v === 'string') return color(v)
   if (!Array.isArray(v?.colors) || v.colors.length < 2) return refuse('fill: a hex colour or {colors: [two or more], angle, kind}')
   const g: Fill = { colors: v.colors.map((c: any) => color(c)), angle: v.angle === undefined ? 90 : num(v.angle, 'angle') }
-  if (v.kind !== undefined) g.kind = oneOf<'linear' | 'radial'>(v.kind, ['linear', 'radial'], 'kind')
+  if (v.kind !== undefined) g.kind = oneOf<'linear' | 'radial' | 'sweep'>(v.kind, ['linear', 'radial', 'sweep'], 'kind')
+  if (g.kind === 'sweep' && v.angle === undefined) g.angle = 0
   if (v.stops !== undefined) g.stops = nums(v.stops, g.colors.length, 'stops')
   return g
 }
@@ -565,7 +567,7 @@ function beatOf(doc: Doc, e: any): Beat {
   const ref = e.layer ?? e.id, b = ref !== undefined && e.op !== 'board' ? layer(doc, e).b : board(doc, e.board)
   return b.beat ?? refuse(`"b" counts beats, and ${b.name} has no beat yet: use find_beat, or op board with beat {bpm, first}`)
 }
-function preset(v: any): [number, number] { return PRESETS[v] ?? refuse(`preset: one of ${Object.keys(PRESETS).join(', ')}`) }
+function preset(v: any): [number, number] { return boardSize(String(v)) ?? refuse(`preset: one of ${Object.keys(PRESETS).join(', ')}, or a size such as "454x454"`) }
 
 /** One word for a whole move. `a` is how it arrives, `b` how it leaves. */
 function easing(v: any): { a: Easing; b: Easing } {
@@ -615,6 +617,7 @@ function keyValues(l: Layer, props: any, t: number): Partial<Animatable> {
       }
       case 'exposure': case 'contrast': case 'saturation': case 'warmth': out[k] = clamp(num(v, k), -1, 1); break
       case 'perspective': out[k] = clamp(num(v, k), 100, 100_000); break
+      case 'drawFrom': case 'drawTo': case 'pathOffset': out[k] = clamp(num(v, k), -10, 10); break
       case 'rotation': case 'rotateX': case 'rotateY': case 'hue': out[k] = num(v, k); break
       case 'fill': out[k] = fill(v); break
       case 'textColor': out[k] = color(v); break
@@ -626,7 +629,7 @@ function keyValues(l: Layer, props: any, t: number): Partial<Animatable> {
   return out
 }
 
-export const KEYABLE = new Set(['frame', 'center', 'x', 'y', 'size', 'opacity', 'volume', 'reveal', 'scale', 'blur', 'backgroundBlur', 'cornerRadius', 'fontSize', 'rotation', 'rotateX', 'rotateY', 'perspective', 'fill', 'textColor', 'crop', 'tintAmount', ...ADJUST])
+export const KEYABLE = new Set(['frame', 'center', 'x', 'y', 'size', 'opacity', 'volume', 'reveal', 'scale', 'blur', 'backgroundBlur', 'cornerRadius', 'fontSize', 'rotation', 'rotateX', 'rotateY', 'perspective', 'fill', 'textColor', 'crop', 'tintAmount', 'drawFrom', 'drawTo', 'pathOffset', ...ADJUST])
 
 /** A crop in the picture's own pixels, as it is kept. */
 function inFractions(l: Layer, { cropPixels: v, ...props }: any) {
@@ -700,7 +703,24 @@ export function setProps(l: Layer, props: any, t: number) {
       case 'freezeAt': l.freezeAt = v === null ? null : time(v, k); break
       case 'sync': break
       case 'speed': l.speed = clamp(num(v, k), 0.1, 10); break
-      case 'stroke': l.stroke = v === null ? null : { color: color(v.color), width: num(v.width, 'stroke width') }; break
+      case 'stroke': {
+        if (v === null) { l.stroke = null; break }
+        if (typeof v !== 'object') refuse('stroke: {color, width, cap} or null')
+        const c = { ...l.stroke, ...v }
+        l.stroke = { color: fill(c.color ?? '#000000'), width: num(c.width ?? 4, 'stroke width') }
+        if (c.cap !== undefined && c.cap !== 'butt') l.stroke.cap = oneOf<'butt' | 'round' | 'square'>(c.cap, ['butt', 'round', 'square'], 'cap')
+        break
+      }
+      case 'path': {
+        if (v === null && l.type !== 'path') { l.path = null; break }
+        if (l.type !== 'path' && l.type !== 'text') refuse('path is for path layers, and for text to follow')
+        const d = str(v, k).trim()
+        if (d !== 'circle' && !/^[Mm]/.test(d)) refuse(`path: SVG path data starting with M${l.type === 'text' ? ", or 'circle'" : ''}`)
+        if (d !== 'circle' && !/^[MmLlHhVvCcSsQqTtAaZz0-9eE.,+\-\s]+$/.test(d)) refuse('path: only SVG path commands and numbers')
+        l.path = d
+        break
+      }
+      case 'pathReverse': l.pathReverse = bool(v, k); break
       case 'shadow': l.shadow = v === null ? null : { color: color(v.color ?? '#00000080'), x: num(v.x ?? 0, 'x'), y: num(v.y ?? 8, 'y'), blur: num(v.blur ?? 24, 'blur') }; break
       default: refuse(`unknown property ${k}`)
     }

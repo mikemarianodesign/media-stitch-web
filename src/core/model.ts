@@ -5,9 +5,11 @@ import type { Beat } from './beat.ts'
 export const FPS = 30
 
 export type Fill = string | Gradient
-export interface Gradient { colors: string[]; stops?: number[]; angle?: number; kind?: 'linear' | 'radial' }
+/** `angle`: for a linear one, which way it runs; for a sweep, where it starts, in degrees clockwise from twelve o'clock. A sweep goes once round the box's middle. */
+export interface Gradient { colors: string[]; stops?: number[]; angle?: number; kind?: 'linear' | 'radial' | 'sweep' }
 export interface Shadow { color: string; x: number; y: number; blur: number }
-export interface Stroke { color: string; width: number }
+/** `cap`: how an open line ends, as a trimmed outline or a path. A gradient colour runs over the whole box, so a sweep follows a ring round. */
+export interface Stroke { color: Fill; width: number; cap?: 'butt' | 'round' | 'square' }
 /** How a frame arranges what is in it. Padding is at the sides, then above and below. */
 export interface Layout { flow: 'row' | 'column'; gap: number; padding: [number, number]; align: 'start' | 'center' | 'end'; justify: 'start' | 'center' | 'end' | 'between'; hug: 'both' | 'width' | 'height' | 'none' }
 export const LAYOUT: Layout = { flow: 'row', gap: 20, padding: [40, 24], align: 'center', justify: 'center', hug: 'both' }
@@ -30,7 +32,7 @@ export const FILTERS: Record<string, Adjust> = {
   faded: look({ exposure: 0.08, contrast: -0.25, saturation: -0.25 }), dramatic: look({ exposure: -0.06, contrast: 0.35, saturation: -0.2 }), noir: look({ contrast: 0.25, saturation: -1 }),
 }
 
-export type LayerType = 'text' | 'rectangle' | 'ellipse' | 'image' | 'video' | 'audio' | 'frame'
+export type LayerType = 'text' | 'rectangle' | 'ellipse' | 'path' | 'image' | 'video' | 'audio' | 'frame'
 export type Easing = 'linear' | 'ease' | 'snap' | 'overshoot' | 'bounce' | 'elastic' | 'hold'
 export type Reveal = 'fade' | 'rise' | 'blur' | 'pop' | 'typewriter'
 
@@ -64,6 +66,12 @@ export interface Animatable {
   warmth: number
   hue: number
   tintAmount: number
+  /** Shapes: how much of the outline is drawn, as fractions of the way round it, from twelve o'clock clockwise on an ellipse.
+   *  drawTo may pass 1 to go on past the start. Trimmed, only the stroke is drawn: an arc, or a line drawing itself in. */
+  drawFrom: number
+  drawTo: number
+  /** Text on a path: where along it the words sit (their start, middle or end, by align), as a fraction of the way round. */
+  pathOffset: number
 }
 export type Prop = keyof Animatable
 
@@ -100,6 +108,11 @@ export interface Layer extends Animatable {
   letterSpacing: number
   revealStyle: Reveal | null
   revealUnit: 'character' | 'word' | 'line'
+  /** Path layers: the shape, as SVG path data. Text: the line the words follow, as SVG path data or 'circle' (round the box's
+   *  ellipse, from twelve o'clock clockwise), or null for none. Either way it is stretched to the box. */
+  path: string | null
+  /** Text on a path: go the other way along it, so words at the bottom of a circle read left to right, their tops to the middle. */
+  pathReverse: boolean
   // media
   media: string | null
   sizing: 'fill' | 'fit'
@@ -142,13 +155,19 @@ export interface Board {
 export interface Doc { version: 1; name: string; boards: Board[] }
 
 export const PRESETS: Record<string, [number, number]> = {
-  '9:16': [1080, 1920], '4:5': [1080, 1350], '1:1': [1080, 1080], '16:9': [1920, 1080],
+  '9:16': [1080, 1920], '4:5': [1080, 1350], '1:1': [1080, 1080], '16:9': [1920, 1080], Watch: [454, 454],
 }
 
 export const newID = () => crypto.randomUUID().slice(0, 8)
 
+/** A preset's name, or a size as "454x454". */
+export function boardSize(preset: string): [number, number] | undefined {
+  const m = /^(\d+)\s*[x×]\s*(\d+)$/.exec(preset.trim())
+  return PRESETS[preset] ?? (m ? [Math.min(Math.max(+m[1]!, 16), 4096), Math.min(Math.max(+m[2]!, 16), 4096)] : undefined)
+}
+
 export function newBoard(preset = '9:16', name = 'Board 1', duration = 5): Board {
-  const [width, height] = PRESETS[preset] ?? PRESETS['9:16']!
+  const [width, height] = boardSize(preset) ?? PRESETS['9:16']!
   return { id: newID(), name, width, height, duration, background: '#FFFFFF', beat: null, layers: [] }
 }
 
@@ -161,10 +180,10 @@ export function newLayer(type: LayerType, board: Board): Layer {
     center: [board.width / 2, board.height / 2],
     size: type === 'text' ? [board.width * 0.8, 200] : type === 'frame' ? [600, 400] : [300, 300],
     rotation: 0, rotateX: 0, rotateY: 0, perspective: 1500, scale: 1, opacity: 1, blur: 0, backgroundBlur: 0, cornerRadius: 0, anchor: [0.5, 0.5],
-    blend: 'normal', fill: type === 'frame' ? '#FFFFFF00' : '#2A9D8F', stroke: null, shadow: null,
+    blend: 'normal', fill: type === 'frame' || type === 'path' ? '#FFFFFF00' : '#2A9D8F', stroke: type === 'path' ? { color: '#2A9D8F', width: 8, cap: 'round' } : null, shadow: null,
     text: 'Text', fit: 'box', font: 'Inter', weight: 700, fontSize: 80, textColor: '#000000',
     align: 'center', lineHeight: 1.1, letterSpacing: 0,
-    reveal: 1, revealStyle: null, revealUnit: 'word',
+    reveal: 1, revealStyle: null, revealUnit: 'word', path: type === 'path' ? 'M0 0 C 100 -60 200 60 300 0' : null, pathReverse: false, pathOffset: 0, drawFrom: 0, drawTo: 1,
     media: null, sizing: 'fill', slice: null, mediaDuration: 0, mediaSize: [0, 0], freezeAt: null, crop: [0, 0, 1, 1], trimStart: 0, speed: 1, muted: false, volume: 1,
     cutout: null, cutoutOn: false, greenScreen: null, tint: null, ...FILTERS.none!, tintAmount: 1,
     start: 0, end: null, keys: [],
