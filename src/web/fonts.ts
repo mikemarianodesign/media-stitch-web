@@ -60,8 +60,9 @@ function sample(family: string): Promise<string> {
   let p = seen.get(family)
   if (!p) {
     // An icon font has no letters to show its name in.
-    p = renderer.families.has(family) || google.get(family)?.icons ? Promise.resolve(google.get(family)?.icons ? 'Inter' : family) : (async () => {
-      const css = await (await fetch(`https://fonts.googleapis.com/css2?${new URLSearchParams({ family, text: family })}`)).text()
+    const f = google.get(family)
+    p = renderer.families.has(family) || f?.category === 'Icons' ? Promise.resolve(f?.category === 'Icons' ? 'Inter' : family) : (async () => {
+      const css = await (await fetch(`https://fonts.googleapis.com/css2?${new URLSearchParams({ family: f?.from?.family ?? family, text: family })}`)).text()
       const url = /url\((https:\/\/fonts\.gstatic\.com\/[^)]+)\)/.exec(css)?.[1]
       if (!url) throw new Error('no sample')
       const name = `sample ${family}`

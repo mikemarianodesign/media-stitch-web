@@ -27,7 +27,7 @@ export function inspector() {
   const l = ls[0]
   const kind = (f: Fill) => typeof f === 'string' ? 'solid' : `${f.kind}${f.colors.length}`
   const key = app.key && l?.keys.find(k => Math.abs(k.time - app.key!.time) < 0.01)
-  const next = JSON.stringify([b.id, ls.map(l => l.id), l && ls.length === 1 && alike(l).length > 1, l && [l.type, kind(now(l).fill), !!l.stroke, !!l.shadow, !!l.greenScreen, !!l.tint, !!l.slice, l.revealStyle, l.path !== null, l.freezeAt !== null, animated(l), l.layout && [l.layout.flow, l.layout.hug], parentOf(l)?.layout?.hug], l ? 0 : [kind(b.background), !!b.beat], key && [app.key, Object.keys(key.values)], doc()?.boards.length])
+  const next = JSON.stringify([b.id, ls.map(l => l.id), l && ls.length === 1 && alike(l).length > 1, l && [l.type, kind(now(l).fill), !!l.stroke, !!l.shadow, !!l.greenScreen, !!l.tint, !!l.slice, l.revealStyle, l.path !== null, l.textFill?.kind ?? null, l.textFill?.colors.length ?? 0, l.freezeAt !== null, animated(l), l.layout && [l.layout.flow, l.layout.hug], parentOf(l)?.layout?.hug], l ? 0 : [kind(b.background), !!b.beat], key && [app.key, Object.keys(key.values)], doc()?.boards.length])
   if (next === shape) { for (const r of refreshers) r(); return }
   shape = next
   refreshers = []
@@ -306,7 +306,7 @@ function layerPanel(chosen: Layer[]): HTMLElement[] {
     pair(box('format_size', 'Size', number(() => cur().fontSize, v => set({ fontSize: v }), { min: 4, max: 800, mixed: mixed('fontSize') }), diamond('fontSize')), box('B', 'Weight', choice(() => weightsOf(first().font).map(String), () => String(first().weight), v => set({ weight: Number(v) })))),
     pair(box('format_line_spacing', 'Line height', number(() => first().lineHeight, v => set({ lineHeight: v }), { min: 0.5, max: 3, step: 0.05, mixed: mixed('lineHeight') })), box('format_letter_spacing', 'Letter spacing (% of size)', number(() => first().letterSpacing, v => set({ letterSpacing: v }), { min: -20, max: 100, mixed: mixed('letterSpacing') }))),
     segments([['left', 'format_align_left', 'Align text left'], ['center', 'format_align_center', 'Center text'], ['right', 'format_align_right', 'Align text right']], () => first().align, v => set({ align: v })),
-    colour(() => cur().textColor, v => edits({ textColor: v }), diamond('textColor')),
+    ...(one ? fillFields(() => first().textFill ?? cur().textColor, f => typeof f === 'string' ? edits({ textColor: f, textFill: null }) : edits({ textFill: f })) : [colour(() => cur().textColor, v => edits({ textColor: v }), diamond('textColor'))]),
     one && field('Reveal', choice(['none', 'fade', 'rise', 'blur', 'pop', 'typewriter'], () => first().revealStyle ?? 'none', v => {
       if (v === 'none') return set({ revealStyle: null })
       // Choosing a reveal should show one, so the first choice also writes the two keys that play it.
@@ -398,7 +398,9 @@ function layerPanel(chosen: Layer[]): HTMLElement[] {
     colour(() => { const c = first().stroke?.color ?? '#000000'; return typeof c === 'string' ? c : c.colors[0]! }, v => edits({ stroke: { ...first().stroke, color: v } })),
     pair(box('line_weight', text ? 'Outline width' : 'Stroke width', number(() => first().stroke?.width ?? 0, v => set({ stroke: { ...first().stroke, width: v } }), { min: 0 })),
       text ? null : box('line_end', 'Ends', choice(['butt', 'round', 'square'], () => first().stroke?.cap ?? 'butt', v => set({ stroke: { ...first().stroke, cap: v } }), s => ({ butt: 'Flat', round: 'Round', square: 'Square' })[s]!))),
-    ...(one && ['rectangle', 'ellipse', 'path'].includes(l.type) ? [pair(pct('line_start', 'Drawn from', 'drawFrom'), pct('line_end', 'Drawn to', 'drawTo', 1000))] : [])] : [],
+    ...(one && ['rectangle', 'ellipse', 'path'].includes(l.type) ? [pair(pct('line_start', 'Drawn from', 'drawFrom'), pct('line_end', 'Drawn to', 'drawTo', 1000)),
+      pair(box('more_horiz', 'Dash length (0 for a solid line)', number(() => first().stroke?.dash?.[0] ?? 0, v => set({ stroke: { ...first().stroke, dash: v > 0 ? [v, first().stroke?.dash?.[1] ?? v] : null } }), { min: 0 })),
+        box('space_bar', 'Gap between dashes', number(() => first().stroke?.dash?.[1] ?? 0, v => set({ stroke: { ...first().stroke, dash: [first().stroke?.dash?.[0] || 10, v] } }), { min: 0 })))] : [])] : [],
     l.stroke ? minus(text ? 'Remove the outline' : 'Remove the stroke', () => set({ stroke: null })) : plus(text ? 'Add an outline' : 'Add a stroke', () => set({ stroke: { color: '#000000', width: 4 } }))))
   if (one && visual) out.push(section('Shadow', l.shadow ? [
     colour(() => first().shadow?.color ?? '#000000', v => edits({ shadow: { ...first().shadow, color: v } })),

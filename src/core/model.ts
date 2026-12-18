@@ -9,7 +9,8 @@ export type Fill = string | Gradient
 export interface Gradient { colors: string[]; stops?: number[]; angle?: number; kind?: 'linear' | 'radial' | 'sweep' }
 export interface Shadow { color: string; x: number; y: number; blur: number }
 /** `cap`: how an open line ends, as a trimmed outline or a path. A gradient colour runs over the whole box, so a sweep follows a ring round. */
-export interface Stroke { color: Fill; width: number; cap?: 'butt' | 'round' | 'square' }
+/** `dash`: [on, off] in points; round a closed outline a whole number of them fit, starting at its start. */
+export interface Stroke { color: Fill; width: number; cap?: 'butt' | 'round' | 'square'; dash?: [number, number] }
 /** How a frame arranges what is in it. Padding is at the sides, then above and below. */
 export interface Layout { flow: 'row' | 'column'; gap: number; padding: [number, number]; align: 'start' | 'center' | 'end'; justify: 'start' | 'center' | 'end' | 'between'; hug: 'both' | 'width' | 'height' | 'none' }
 export const LAYOUT: Layout = { flow: 'row', gap: 20, padding: [40, 24], align: 'center', justify: 'center', hug: 'both' }
@@ -113,6 +114,8 @@ export interface Layer extends Animatable {
   /** Path layers: the shape, as SVG path data. Text: the line the words follow, as SVG path data or 'circle' (round the box's
    *  ellipse, from twelve o'clock clockwise), or null for none. Either way it is stretched to the box. */
   path: string | null
+  /** Text: a gradient for the letters, over the box of the words; null for textColor. */
+  textFill: Gradient | null
   /** Text on a path: go the other way along it, so words at the bottom of a circle read left to right, their tops to the middle. */
   pathReverse: boolean
   // media
@@ -185,7 +188,7 @@ export function newLayer(type: LayerType, board: Board): Layer {
     blend: 'normal', fill: type === 'frame' || type === 'path' ? '#FFFFFF00' : '#2A9D8F', stroke: type === 'path' ? { color: '#2A9D8F', width: 8, cap: 'round' } : null, shadow: null,
     text: 'Text', fit: 'box', font: 'Inter', weight: 700, fontSize: 80, textColor: '#000000',
     align: 'center', lineHeight: 1.1, letterSpacing: 0,
-    reveal: 1, revealStyle: null, revealUnit: 'word', path: type === 'path' ? 'M0 0 C 100 -60 200 60 300 0' : null, pathReverse: false, pathOffset: 0, bend: 0, drawFrom: 0, drawTo: 1,
+    reveal: 1, revealStyle: null, revealUnit: 'word', path: type === 'path' ? 'M0 0 C 100 -60 200 60 300 0' : null, pathReverse: false, pathOffset: 0, bend: 0, textFill: null, drawFrom: 0, drawTo: 1,
     media: null, sizing: 'fill', slice: null, mediaDuration: 0, mediaSize: [0, 0], freezeAt: null, crop: [0, 0, 1, 1], trimStart: 0, speed: 1, muted: false, volume: 1,
     cutout: null, cutoutOn: false, greenScreen: null, tint: null, ...FILTERS.none!, tintAmount: 1,
     start: 0, end: null, keys: [],

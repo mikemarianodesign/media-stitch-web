@@ -58,7 +58,7 @@ function enlarge(l: Layer, by: number, [x, y]: [number, number]) {
     if (v.size) v.size = [n(v.size[0]), n(v.size[1])]
     for (const k of ['fontSize', 'cornerRadius', 'blur', 'backgroundBlur', 'perspective'] as const) if (v[k] !== undefined) v[k] = n(v[k]!)
   }
-  if (l.stroke) l.stroke = { ...l.stroke, width: n(l.stroke.width) }
+  if (l.stroke) l.stroke = { ...l.stroke, width: n(l.stroke.width), ...(l.stroke.dash ? { dash: [n(l.stroke.dash[0]), n(l.stroke.dash[1])] as [number, number] } : {}) }
   if (l.shadow) l.shadow = { ...l.shadow, x: n(l.shadow.x), y: n(l.shadow.y), blur: n(l.shadow.blur) }
   if (l.slice) l.slice = { ...l.slice, cornerScale: clamp(l.slice.cornerScale * by, 0.05, 8) }
   if (l.layout) l.layout = { ...l.layout, gap: n(l.layout.gap), padding: [n(l.layout.padding[0]), n(l.layout.padding[1])] }
@@ -710,6 +710,11 @@ export function setProps(l: Layer, props: any, t: number) {
         const c = { ...l.stroke, ...v }
         l.stroke = { color: fill(c.color ?? '#000000'), width: num(c.width ?? 4, 'stroke width') }
         if (c.cap !== undefined && c.cap !== 'butt') l.stroke.cap = oneOf<'butt' | 'round' | 'square'>(c.cap, ['butt', 'round', 'square'], 'cap')
+        if (c.dash !== undefined && c.dash !== null) {
+          const [on, off] = nums(c.dash, 2, 'dash')
+          if (!(on! > 0 && off! >= 0)) refuse('dash: [on, off] in points, on more than 0')
+          l.stroke.dash = [on!, off!]
+        }
         break
       }
       case 'path': {
@@ -722,6 +727,13 @@ export function setProps(l: Layer, props: any, t: number) {
         break
       }
       case 'pathReverse': l.pathReverse = bool(v, k); break
+      case 'textFill': {
+        if (v === null) { l.textFill = null; break }
+        if (l.type !== 'text') refuse('textFill is for text')
+        const g = fill(v)
+        if (typeof g === 'string') { l.textColor = g; l.textFill = null } else l.textFill = g
+        break
+      }
       case 'shadow': l.shadow = v === null ? null : { color: color(v.color ?? '#00000080'), x: num(v.x ?? 0, 'x'), y: num(v.y ?? 8, 'y'), blur: num(v.blur ?? 24, 'blur') }; break
       default: refuse(`unknown property ${k}`)
     }

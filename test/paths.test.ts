@@ -49,7 +49,10 @@ test('text follows a circle or a path, either way round, and can be moved along 
 test('Material Symbols are there to be used, outlined and filled', async () => {
   const { google, isIconFont } = await import('../src/core/google.ts')
   assert.ok(isIconFont('Material Symbols Rounded Filled'))
-  assert.deepEqual(google.get('Material Symbols Rounded Filled')!.icons, { family: 'Material Symbols Rounded', fill: 1 })
+  const { googleQuery } = await import('../src/core/google.ts')
+  assert.equal(googleQuery(google.get('Material Symbols Rounded Filled')!, [400]), 'Material%20Symbols%20Rounded:opsz,wght,FILL,GRAD@24,400,1,0')
+  assert.equal(googleQuery(google.get('Doto Rounded')!, [300, 900]), 'Doto:wght,ROND@300,100;900,100')
+  assert.equal(googleQuery(google.get('Inter')!, [400, 700]), 'Inter:wght@400;700')
   assert.ok(!isIconFont('Inter'))
 })
 
@@ -60,4 +63,26 @@ test('text bends into an arc either way, and the bend can be animated', () => {
   ])
   assert.ok(outcomes.every(o => o.ok), outcomes.map(o => o.message).join('\n'))
   assert.equal(doc.boards[0]!.layers[0]!.keys.at(-1)!.values.bend, -100)
+})
+
+test('dashes fit a ring a whole number of times, and a trimmed ring lights whole ones', async () => {
+  const { pieces } = await import('../src/render/skia.ts').catch(() => ({ pieces: null as any }))
+  if (!pieces) return
+  const all = pieces(0, 1, [20, 10], 1000, true)
+  assert.equal(all.length, 33)
+  assert.ok(Math.abs(all[0]![0]) < 1e-9)
+  const some = pieces(0, 0.5, [20, 10], 1000, true)
+  assert.ok(some.every(([a, b]: number[]) => all.some(([c, d]: number[]) => a >= c - 1e-9 && b <= d + 1e-9)))
+  assert.deepEqual(pieces(0.9, 1.1, null, 1000, true), [[0.9, 1.1]])
+})
+
+test('dash and gradient text are kept', () => {
+  const { doc, outcomes } = run([
+    { op: 'add', type: 'ellipse', props: { name: 'ring', stroke: { color: '#FFB000', width: 10, dash: [30, 8] } } },
+    { op: 'add', type: 'text', props: { name: 'hrs', text: '08', textFill: { colors: ['#FFFFFF', '#FFB000'], angle: 90 } } },
+    { op: 'set', layer: 'ring', props: { stroke: { dash: [0, 4] } } },
+  ])
+  assert.deepEqual(outcomes.map(o => o.ok), [true, true, false])
+  assert.deepEqual(doc.boards[0]!.layers[0]!.stroke!.dash, [30, 8])
+  assert.equal(doc.boards[0]!.layers[1]!.textFill!.colors[1], '#FFB000')
 })

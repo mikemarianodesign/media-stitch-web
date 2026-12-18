@@ -14,6 +14,24 @@ export interface Assets {
   frame(layer: Layer): HTMLCanvasElement | OffscreenCanvas | undefined
 }
 
+/** The stretches of an outline to draw, as fractions of the way round: the part from `from` to `to` (past 1 it goes on from
+ *  the start, on a closed one), cut into dashes. Round a closed outline the dashes are stretched a little so a whole number of
+ *  them fit, starting at its start, so a ring has no odd one at twelve o'clock and two rings with the same dash line up. */
+export function pieces(from: number, to: number, dash: [number, number] | null, length: number, closed: boolean): [number, number][] {
+  if (!(to > from) || !(length > 0)) return []
+  if (closed && to - from >= 1) { from = 0; to = 1 }
+  if (closed) { const k = Math.floor(from); from -= k; to -= k }
+  else { from = Math.max(from, 0); to = Math.min(to, 1) }
+  if (!dash || dash[0] <= 0) return [[from, to]]
+  const period = dash[0] + Math.max(dash[1], 0), n = closed ? Math.max(1, Math.round(length / period)) : length / period
+  const on = dash[0] / period / n, out: [number, number][] = []
+  for (let i = Math.floor(from * n); i / n < to && out.length < 5000; i++) {
+    const a = Math.max(i / n, from), b = Math.min(i / n + on, to)
+    if (b > a) out.push([a, b])
+  }
+  return out
+}
+
 /** Skia objects live in wasm memory and are not collected: everything made for a frame is freed after it. */
 class Scope {
   private made: { delete(): void }[] = []
@@ -236,13 +254,19 @@ export class Renderer {
       // Inside the box, so the stroke never reaches past what the frame says. A path's line is its own.
       const i = l.type === 'path' ? 0 : l.stroke.width / 2
       const inset = ck.XYWHRect(-w / 2 + i, -h / 2 + i, Math.max(w - 2 * i, 0), Math.max(h - 2 * i, 0))
-      if (trimmed) {
-        // An ellipse is an arc, made as one, so one that passes twelve o'clock has no seam there.
-        const arc = l.type === 'ellipse' && l.drawTo > l.drawFrom ? this.built(s, b => { b.addArc(inset, -90 + l.drawFrom * 360, Math.min(l.drawTo - l.drawFrom, 1) * 360) }) : null
-        if (arc) { canvas.drawPath(arc, p) }
-        const whole = arc ? null : l.type === 'path' ? this.shapePath(s, l) : this.built(s, b => b.addRRect(ck.RRectXY(inset, Math.max(r - i, 0), Math.max(r - i, 0))))
-        const part = whole && this.trim(s, whole, l.drawFrom, l.drawTo)
-        if (part) canvas.drawPath(part, p)
+      const dash = l.type !== 'frame' && l.stroke.dash
+      if (trimmed || dash) {
+        const whole = l.type === 'path' ? this.shapePath(s, l) : l.type === 'ellipse' ? this.ellipsePath(s, inset) : this.built(s, b => b.addRRect(ck.RRectXY(inset, Math.max(r - i, 0), Math.max(r - i, 0))))
+        if (whole) {
+          const it = s.keep(new ck.ContourMeasureIter(whole, false, 1))
+          let length = 0, closed = true
+          for (let m = it.next(); m; m = it.next()) { s.keep(m); length += m.length(); closed &&= m.isClosed() }
+          for (const [a, b] of pieces(l.drawFrom, l.drawTo, dash || null, length, closed)) {
+            // An ellipse's pieces are arcs, made as such, so one that passes twelve o'clock has no seam there.
+            const part = l.type === 'ellipse' ? this.built(s, x => { x.addArc(inset, -90 + a * 360, (b - a) * 360) }) : this.trim(s, whole, a, b)
+            if (part) canvas.drawPath(part, p)
+          }
+        }
       } else if (l.type === 'path') { const d = this.shapePath(s, l); if (d) canvas.drawPath(d, p) }
       else if (l.type === 'ellipse') canvas.drawOval(inset, p)
       else canvas.drawRRect(ck.RRectXY(inset, Math.max(r - i, 0), Math.max(r - i, 0)), p)
@@ -306,8 +330,11 @@ export class Renderer {
     s.keep(m)
     const L = m.length(), closed = m.isClosed() || l.path === 'circle'
     const line: Layer = { ...l, text: l.text.replace(/\s*\n\s*/g, ' '), size: [100_000, 1], align: 'left' }
-    const p = s.keep(this.paragraph(line)), under = outline && s.keep(this.paragraph(line, outline))
+    let p = s.keep(this.paragraph(line))
     const width = p.getLongestLine(), baseline = p.getLineMetrics()[0]?.baseline ?? l.fontSize
+    // A gradient goes over the words, not the room they were measured in.
+    if (l.textFill) { line.size = [width + 1, 1]; p = s.keep(this.paragraph(line)) }
+    const under = outline && s.keep(this.paragraph(line, outline))
     // The letters straddle the path: the middle of a capital is on it.
     const drop = l.fontSize * 0.35
     const begin = l.pathOffset * L - (l.align === 'center' ? width / 2 : l.align === 'right' ? width : 0)
@@ -341,14 +368,43 @@ export class Renderer {
       const left = i ? (glyphs[i - 1]!.x1 + g.x0) / 2 : g.x0 - pad, right = i < n - 1 ? (g.x1 + glyphs[i + 1]!.x0) / 2 : g.x1 + pad
       canvas.clipRect(ck.LTRBRect(left - mid, -l.fontSize * 2, right - mid, l.fontSize * 2), ck.ClipOp.Intersect, true)
       canvas.translate(-mid, drop - baseline)
-      if (under) canvas.drawParagraph(under, 0, 0)
-      canvas.drawParagraph(p, 0, 0)
+      this.letters(s, canvas, line, p, under, 0, 0)
       if (reveal && l.revealStyle !== 'typewriter') canvas.restore()
       canvas.restore()
     })
   }
 
   // MARK: text
+
+  /** The words, over their outline. The outline is cut away wherever the letters are, so it is only round them: see-through
+   *  letters are hollow, and a font whose letters are made of overlapping shapes shows no lines where they cross. */
+  private letters(s: Scope, canvas: Canvas, l: Layer, p: Paragraph, under: Paragraph | null, x: number, y: number) {
+    // At their own origin, so a gradient on the letters lies over the words, wherever they are drawn.
+    canvas.save()
+    canvas.translate(x, y)
+    x = y = 0
+    if (under) {
+      const ck = this.ck, cut = s.keep(new ck.Paint())
+      cut.setBlendMode(ck.BlendMode.DstOut)
+      canvas.saveLayer()
+      canvas.drawParagraph(under, x, y)
+      canvas.saveLayer(cut)
+      canvas.drawParagraph(this.solid(s, l, p), x, y)
+      canvas.restore()
+      canvas.restore()
+    }
+    canvas.drawParagraph(p, x, y)
+    canvas.restore()
+  }
+  /** The same words in one opaque colour, laid out as they are. */
+  private solid(s: Scope, l: Layer, as: Paragraph): Paragraph {
+    let q = this.solids.get(as)
+    if (!q) { q = s.keep(this.paragraph({ ...l, text: this.texts.get(as) ?? l.text, textColor: '#000000', textFill: null, size: [this.widths.get(as) ?? l.size[0], l.size[1]] })); this.solids.set(as, q) }
+    return q
+  }
+  private solids = new WeakMap<Paragraph, Paragraph>()
+  private texts = new WeakMap<Paragraph, string>()
+  private widths = new WeakMap<Paragraph, number>()
 
   /** `outline`: a paint to draw the letters with instead of their colour. */
   private paragraph(l: Layer, outline?: Paint): Paragraph {
@@ -362,6 +418,16 @@ export class Renderer {
     }
     const style = new ck.ParagraphStyle({ textAlign: { left: ck.TextAlign.Left, center: ck.TextAlign.Center, right: ck.TextAlign.Right }[l.align], textStyle })
     const b = ck.ParagraphBuilder.MakeFromFontProvider(style, this.fonts)
+    if (!outline && l.textFill) {
+      // Over the words as they are laid out in the box: its width, and as tall as they come.
+      const lines = Math.max(l.text.split('\n').length, 1), tall = Math.max(l.fontSize * l.lineHeight * lines, l.fontSize)
+      const scope = new Scope(), paint = this.paint(scope, l.textFill, l.size[0], tall, 0, 0), clear = new ck.Paint()
+      clear.setColor(ck.TRANSPARENT)
+      b.pushPaintStyle(new ck.TextStyle(textStyle), paint, clear)
+      clear.delete()
+      // The style keeps its own copy of the paint, as the outline's does.
+      scope.free()
+    }
     if (outline) {
       const clear = new ck.Paint()
       clear.setColor(ck.TRANSPARENT)
@@ -372,6 +438,8 @@ export class Renderer {
     const p = b.build()
     p.layout(l.size[0])
     b.delete()
+    this.texts.set(p, l.text)
+    this.widths.set(p, l.size[0])
     return p
   }
 
@@ -420,8 +488,7 @@ export class Renderer {
     }
     const x = -l.size[0] / 2, y = -p.getHeight() / 2
     if (!l.revealStyle || l.reveal >= 1) {
-      if (outline) canvas.drawParagraph(s.keep(this.paragraph(l, outline)), x, y)
-      canvas.drawParagraph(p, x, y)
+      this.letters(s, canvas, l, p, outline && s.keep(this.paragraph(l, outline)), x, y)
       return
     }
     if (l.reveal <= 0) return
@@ -453,8 +520,7 @@ export class Renderer {
       }
       canvas.clipRect(ck.LTRBRect(x + u[0], y + u[1] - pad, x + u[2], y + u[3] + pad), ck.ClipOp.Intersect, true)
       const line = alone[u[4]]!
-      if (line.under) canvas.drawParagraph(line.under, x, y + line.y)
-      canvas.drawParagraph(line.p, x, y + line.y)
+      this.letters(s, canvas, l, line.p, line.under, x, y + line.y)
       if (l.revealStyle !== 'typewriter') canvas.restore()
       canvas.restore()
     })

@@ -16,3 +16,8 @@ Smaller notes:
 ## 9. Many SVGs exhaust the renderer, and it stays broken until the tab reloads
 `Media.loadImage` (src/web/media.ts) rasterizes every SVG at 2048 px on its long side, whatever size it is drawn, and keeps it for as long as the file is open. That is 16 MB of RGBA each, about 21 MB with mipmaps. The icon review sheets put 373 tinted SVGs in one file (about 8 GB), far past CanvasKit's 4 GB WebAssembly heap. The first failure was `RuntimeError: null function`. After that, every screenshot, on any board, failed with `memory access out of bounds` until the tab was reloaded.
 Fix: rasterize an SVG at the largest size any layer draws it (times 2 for zoom, capped at 2048, re-made larger when needed). Free images no board uses any more. On a WebAssembly RuntimeError, recreate CanvasKit instead of reusing the broken heap.
+
+## 10. Watch faces (Dec 17 2026) — added while mocking up a segmented-ring face
+Dashed strokes (`stroke.dash`, fitted to a ring a whole number of times), gradient text (`textFill`), outlines cut away
+inside the letters (hollow text, no lines where a variable font's shapes overlap), and font styles from variable axes
+(`Doto Rounded`, Material Symbols "... Filled"). Still missing: a halftone effect whose dots shrink across the letters.
