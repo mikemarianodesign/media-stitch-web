@@ -52,3 +52,12 @@ test('Material Symbols are there to be used, outlined and filled', async () => {
   assert.deepEqual(google.get('Material Symbols Rounded Filled')!.icons, { family: 'Material Symbols Rounded', fill: 1 })
   assert.ok(!isIconFont('Inter'))
 })
+
+test('text bends into an arc either way, and the bend can be animated', () => {
+  const { doc, outcomes } = run([
+    { op: 'add', type: 'text', props: { name: 'arch', text: 'CURVED', bend: 40 } },
+    { op: 'animate', layer: 'arch', at: 0, duration: 1, from: { bend: 0 }, to: { bend: -250 } },
+  ])
+  assert.ok(outcomes.every(o => o.ok), outcomes.map(o => o.message).join('\n'))
+  assert.equal(doc.boards[0]!.layers[0]!.keys.at(-1)!.values.bend, -100)
+})

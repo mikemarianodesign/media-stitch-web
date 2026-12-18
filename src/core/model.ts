@@ -72,6 +72,8 @@ export interface Animatable {
   drawTo: number
   /** Text on a path: where along it the words sit (their start, middle or end, by align), as a fraction of the way round. */
   pathOffset: number
+  /** Text: bent into an arc, as a share of a whole circle: 100 goes all the way round, -100 the same bowed the other way. 0 is straight. */
+  bend: number
 }
 export type Prop = keyof Animatable
 
@@ -183,7 +185,7 @@ export function newLayer(type: LayerType, board: Board): Layer {
     blend: 'normal', fill: type === 'frame' || type === 'path' ? '#FFFFFF00' : '#2A9D8F', stroke: type === 'path' ? { color: '#2A9D8F', width: 8, cap: 'round' } : null, shadow: null,
     text: 'Text', fit: 'box', font: 'Inter', weight: 700, fontSize: 80, textColor: '#000000',
     align: 'center', lineHeight: 1.1, letterSpacing: 0,
-    reveal: 1, revealStyle: null, revealUnit: 'word', path: type === 'path' ? 'M0 0 C 100 -60 200 60 300 0' : null, pathReverse: false, pathOffset: 0, drawFrom: 0, drawTo: 1,
+    reveal: 1, revealStyle: null, revealUnit: 'word', path: type === 'path' ? 'M0 0 C 100 -60 200 60 300 0' : null, pathReverse: false, pathOffset: 0, bend: 0, drawFrom: 0, drawTo: 1,
     media: null, sizing: 'fill', slice: null, mediaDuration: 0, mediaSize: [0, 0], freezeAt: null, crop: [0, 0, 1, 1], trimStart: 0, speed: 1, muted: false, volume: 1,
     cutout: null, cutoutOn: false, greenScreen: null, tint: null, ...FILTERS.none!, tintAmount: 1,
     start: 0, end: null, keys: [],

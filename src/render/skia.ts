@@ -405,6 +405,19 @@ export class Renderer {
     const border = l.stroke?.width ?? 0, outline = border > 0 ? this.paint(s, l.stroke!.color, 1, 1, 0, 0) : null
     if (outline) { outline.setStyle(ck.PaintStyle.Stroke); outline.setStrokeWidth(border * 2); outline.setStrokeJoin(ck.StrokeJoin.Round) }
     if (l.path) return this.drawTextOnPath(s, canvas, l, outline)
+    if (Math.abs(l.bend) > 0.05) {
+      // Round a circle just big enough for the words to take that share of it: bowed up, they are on the top of it;
+      // bowed down, on the bottom, read the other way round.
+      const line = this.measure({ ...l, text: l.text.replace(/\s*\n\s*/g, ' '), size: [100_000, 1] }).width
+      const turn = Math.abs(l.bend) / 100 * 2 * Math.PI, r = Math.max(line / turn, 1), up = l.bend > 0
+      // How far the arc falls from its middle to its ends: it is centred on that, so it stays in its box as it bends.
+      const fall = r * (1 - Math.cos(Math.min(turn / 2, Math.PI)))
+      canvas.save()
+      canvas.translate(0, up ? r - fall / 2 : fall / 2 - r)
+      this.drawTextOnPath(s, canvas, { ...l, path: 'circle', size: [2 * r, 2 * r], pathReverse: !up, pathOffset: up ? 0 : 0.5, align: 'center' }, outline)
+      canvas.restore()
+      return
+    }
     const x = -l.size[0] / 2, y = -p.getHeight() / 2
     if (!l.revealStyle || l.reveal >= 1) {
       if (outline) canvas.drawParagraph(s.keep(this.paragraph(l, outline)), x, y)

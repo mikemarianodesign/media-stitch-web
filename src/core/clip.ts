@@ -20,7 +20,7 @@ const visual: Layer['type'][] = ['text', 'rectangle', 'ellipse', 'path', 'image'
 /** Which layers a property does anything on. */
 const ON: Partial<Record<Prop, Layer['type'][]>> = {
   fontSize: ['text'], textColor: ['text'], reveal: ['text'], crop: ['image', 'video'], exposure: ['image', 'video'], contrast: ['image', 'video'], saturation: ['image', 'video'], warmth: ['image', 'video'], hue: ['image', 'video'], tintAmount: ['image', 'video'], volume: ['audio', 'video'],
-  fill: ['rectangle', 'ellipse', 'path', 'frame'], drawFrom: ['rectangle', 'ellipse', 'path'], drawTo: ['rectangle', 'ellipse', 'path'], pathOffset: ['text'], cornerRadius: ['rectangle', 'image', 'video', 'frame'],
+  fill: ['rectangle', 'ellipse', 'path', 'frame'], drawFrom: ['rectangle', 'ellipse', 'path'], drawTo: ['rectangle', 'ellipse', 'path'], pathOffset: ['text'], bend: ['text'], cornerRadius: ['rectangle', 'image', 'video', 'frame'],
 }
 const fits = (p: Prop, l: Layer) => (ON[p] ?? visual).includes(l.type)
 const only = (values: Keyframe['values'], l: Layer) => Object.fromEntries(Object.entries(values).filter(([p]) => fits(p as Prop, l)))
