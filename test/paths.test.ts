@@ -45,3 +45,10 @@ test('text follows a circle or a path, either way round, and can be moved along 
   assert.equal(l.path, null)
   assert.equal(l.pathReverse, true)
 })
+
+test('Material Symbols are there to be used, outlined and filled', async () => {
+  const { google, isIconFont } = await import('../src/core/google.ts')
+  assert.ok(isIconFont('Material Symbols Rounded Filled'))
+  assert.deepEqual(google.get('Material Symbols Rounded Filled')!.icons, { family: 'Material Symbols Rounded', fill: 1 })
+  assert.ok(!isIconFont('Inter'))
+})

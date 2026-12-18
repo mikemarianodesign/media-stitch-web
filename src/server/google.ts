@@ -22,7 +22,10 @@ export function fetchFont(root: string, family: string): Promise<void> {
       // Whole, or not at all.
       const part = await mkdtemp(join(top, '.part-'))
       try {
-        const css = await get(`https://fonts.googleapis.com/css2?family=${encodeURIComponent(family)}:wght@${(weights.length ? weights : f.weights).join(';')}`).then(r => r.text())
+        const ws = weights.length ? weights : f.weights
+        // An icon font is one of Google's variable ones, asked for at each weight, filled or not, at its 24 pt optical size.
+        const query = f.icons ? `${encodeURIComponent(f.icons.family)}:opsz,wght,FILL,GRAD@${ws.map(w => `24,${w},${f.icons!.fill},0`).join(';')}` : `${encodeURIComponent(family)}:wght@${ws.join(';')}`
+        const css = await get(`https://fonts.googleapis.com/css2?family=${query}`).then(r => r.text())
         const files = faces(css)
         if (!files.length) throw new Error('nothing to download')
         await Promise.all(files.map(async ({ weight, url }) => writeFile(join(part, `${weight}.ttf`), new Uint8Array(await (await get(url)).arrayBuffer()))))
