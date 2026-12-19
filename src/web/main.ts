@@ -26,11 +26,11 @@ import { follow, startTimeline, timeline } from './timeline.ts'
 import { addFonts, isFont, showSettings, startSettings } from './settings.ts'
 import { filesChanged, newFileProject, showFiles, startFiles } from './files.ts'
 import { $, attempt, el, menu, toast, topmost } from './ui.ts'
-import { startPhone } from './phone.ts'
+import { phone, startPhone } from './phone.ts'
 
 const ck: CanvasKit = await CanvasKitInit({ locateFile: () => wasm })
 const renderer = new Renderer(ck)
-const media = new Media(renderer)
+const media = new Media(renderer, phone.matches)
 measureWith(renderer.textSize)
 await loadFonts(renderer)
 
@@ -601,6 +601,14 @@ function thumbnail(name: string): Promise<string> {
 startFiles(thumbnail, showSettings)
 startPhone()
 startSettings(() => loadFonts())
+/** What jobs draw with: the originals, even where the screen shows light copies. */
+let heavy: Media | null = null
+function full(): Media {
+  if (!media.light) return media
+  heavy ??= new Media(renderer)
+  heavy.open(media.project)
+  return heavy
+}
 async function job(m: any) {
   try {
     if (m.kind === 'critique') {
@@ -639,6 +647,8 @@ async function job(m: any) {
     }
     const b = (m.doc as Doc).boards.find(b => b.id === m.board)!
     await haveAll([b])
+    // The server asks a phone only when no computer has the page open. It still draws from the originals.
+    const media = full()
     if (m.kind === 'screenshot') {
       await post(`/api/result/${m.id}`, await screenshot(renderer, media, b, m.times, m.width, m))
     } else if (m.kind === 'layer') {
@@ -660,7 +670,7 @@ async function job(m: any) {
   }
 }
 
-const events = new EventSource('/api/events')
+const events = new EventSource(phone.matches ? '/api/events?phone' : '/api/events')
 // The page this server started with. A restart from outside (the terminal, an agent) left the old page
 // running against the new server, its renderer and code both stale; reconnecting to a new one reloads.
 let serverStarted = 0

@@ -14,6 +14,7 @@ const ZOOM = 4
 /** Bytes of decoded pictures (with mipmaps) kept before the least recently used go: a quarter of the 4 GB heap. */
 const BUDGET = 1 << 30
 const url = (file: string, project: string) => `/media/${encodeURIComponent(project)}/${encodeURIComponent(file)}`
+const VIDEO = /\.(mp4|m4v|mov|webm)$/i
 
 /** Not decode(): that waits for the page to be drawn, so in a hidden tab it never ends. */
 const element = (src: string) => new Promise<HTMLImageElement>((ok, fail) => {
@@ -25,6 +26,8 @@ const element = (src: string) => new Promise<HTMLImageElement>((ok, fail) => {
 
 export class Media {
   project = ''
+  /** On a phone: videos (picture and sound) come as the server's light copies. Never for an export. */
+  readonly light: boolean
   private renderer: Renderer
   private images = new Map<string, Promise<Image>>()
   private loaded = new Map<string, Image>()
@@ -34,7 +37,8 @@ export class Media {
   private tracks = new Map<string, Promise<InputVideoTrack>>()
   private sounds = new Map<string, Promise<AudioBuffer | null>>()
 
-  constructor(renderer: Renderer) { this.renderer = renderer }
+  constructor(renderer: Renderer, light = false) { this.renderer = renderer; this.light = light }
+  private clip(file: string) { return url(file, this.project) + (this.light && VIDEO.test(file) ? '?preview' : '') }
 
   open(project: string) {
     if (project === this.project) return
@@ -82,7 +86,7 @@ export class Media {
   private track(file: string): Promise<InputVideoTrack> {
     let p = this.tracks.get(file)
     if (!p) {
-      p = new Input({ formats: ALL_FORMATS, source: new UrlSource(new URL(url(file, this.project), location.href)) })
+      p = new Input({ formats: ALL_FORMATS, source: new UrlSource(new URL(this.clip(file), location.href)) })
         .getPrimaryVideoTrack().then(t => t ?? Promise.reject(new Error(`${file} has no picture`)))
       this.tracks.set(file, p)
     }
@@ -92,7 +96,7 @@ export class Media {
   sound(file: string): Promise<AudioBuffer | null> {
     let p = this.sounds.get(file)
     if (!p) {
-      p = fetch(url(file, this.project)).then(r => r.arrayBuffer())
+      p = fetch(this.clip(file)).then(r => r.arrayBuffer())
         .then(b => new OfflineAudioContext(2, 1, 48000).decodeAudioData(b)).catch(() => null)
       this.sounds.set(file, p)
     }

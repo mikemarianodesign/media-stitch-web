@@ -15,6 +15,8 @@ export interface LayersOut { format?: 'png' | 'jpg'; time?: number; scale?: numb
 
 export class Page {
   private tabs: ServerResponse[] = []
+  /** Tabs on a phone: they show the file, but the drawing for exports and agents is done elsewhere if it can be. */
+  private phones = new WeakSet<ServerResponse>()
   private waiting = new Map<string, { tab: ServerResponse; ok: (v: any) => void; fail: (e: Error) => void }>()
   private jobs = new Map<string, Job>()
   /** Files with an export under way, which has to be able to find its folder at the end. */
@@ -27,7 +29,8 @@ export class Page {
 
   constructor(store: Store, address: string) { this.store = store; this.address = address }
 
-  join(res: ServerResponse) {
+  join(res: ServerResponse, phone = false) {
+    if (phone) this.phones.add(res)
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' })
     this.tabs.push(res)
     this.send(res, this.state())
@@ -46,9 +49,9 @@ export class Page {
   /** A word to whoever is watching. */
   say(text: string, stay = false) { for (const t of this.tabs) this.send(t, { type: 'say', text, stay }) }
 
-  /** Ask the newest tab. */
+  /** Ask the newest tab, on a computer if one is open: a phone has the originals to fetch and little memory to draw in. */
   private ask(m: object, seconds: number): Promise<any> {
-    const tab = this.tabs.at(-1)
+    const tab = this.tabs.findLast(t => !this.phones.has(t)) ?? this.tabs.at(-1)
     if (!tab) return Promise.reject(new Error(`Open ${this.address} in Chrome first; the page does the drawing`))
     const id = newID()
     return new Promise((ok, reject) => {

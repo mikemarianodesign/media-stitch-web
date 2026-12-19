@@ -12,6 +12,7 @@ import { applyEdits, board } from '../core/edits.ts'
 import { openAddress, pickFolder, reveal } from './desktop.ts'
 import { fetchFont, fetched } from './google.ts'
 import { refusal } from './guard.ts'
+import { isVideo, preview } from './previews.ts'
 import { mask } from './model.ts'
 import { Page } from './page.ts'
 import { Settings, typedFolder } from './settings.ts'
@@ -204,7 +205,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     await mcp.connect(transport as any)
     return transport.handleRequest(req, res)
   }
-  if (path === '/api/events') return page.join(res)
+  if (path === '/api/events') return page.join(res, new URL(req.url!, address).searchParams.has('phone'))
   if (path === '/api/fonts' && !post) return sendJSON(res, 200, (await fonts()).map(f => ({ family: f.family, weight: f.weight, file: f.file, url: `/fonts/${encodeURIComponent(f.family)}/${f.weight}` })))
   if ((path === '/api/undo' || path === '/api/redo') && post) {
     const redo = path === '/api/redo'
@@ -287,6 +288,9 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   if (path.startsWith('/media/')) {
     const [, , project = '', file = ''] = parts
     const dir = join(store.dir(project), 'media')
+    // A phone asks for a light copy of a video; anything else, or no ffmpeg, is the original.
+    const light = q.has('preview') && isVideo(file) && resolve(join(dir, file)).startsWith(resolve(dir) + sep) ? await preview(join(dir, file)) : null
+    if (light) return sendFile(req, res, light)
     return sendFile(req, res, join(dir, file), dir)
   }
   if (path.startsWith('/thumbnails/')) return sendFile(req, res, join(store.dir(parts[2] ?? ''), 'thumbnail.jpg'))
