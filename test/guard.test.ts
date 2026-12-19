@@ -17,6 +17,16 @@ test('a web page cannot drive the server', () => {
   assert.equal(ask({ 'content-type': 'application/json' }, 'POST'), null)
 })
 
+test("the Mac's own tailnet name is let in, same-origin over HTTPS only", () => {
+  const ts = 'mac.tail1.ts.net:47614'
+  assert.equal(ask({ host: ts }), null)
+  assert.equal(ask({ host: ts, origin: `https://${ts}` }), null)
+  assert.ok(ask({ host: ts, origin: `http://${ts}` }))
+  assert.ok(ask({ host: ts, origin: 'https://evil.com' }))
+  assert.ok(ask({ host: 'mac.ts.net.evil.com' }))
+  assert.ok(ask({ host: 'localhost:1', origin: `https://${ts}` }))
+})
+
 test('a file name cannot leave the workspace', () => {
   const s = new Store('/tmp/x')
   for (const bad of ['..', '.', '', '../x', 'a\\b', 'a/b/c', 'a/..', 'a/.x', '/a', 'a/']) assert.throws(() => s.dir(bad))
