@@ -1,10 +1,12 @@
 // Usage: npm start -- [workspace folder]
 
 import { createReadStream } from 'node:fs'
-import { mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
 import { basename, extname, join, resolve, sep } from 'node:path'
+import { brotliCompress, constants as zlib, gzip } from 'node:zlib'
+import { promisify } from 'node:util'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { applyEdits, board } from '../core/edits.ts'
 import { openAddress, pickFolder, reveal } from './desktop.ts'
@@ -63,13 +65,41 @@ const TYPES: Record<string, string> = {
   '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.m4a': 'audio/mp4', '.aac': 'audio/aac',
 }
 
+/**
+ * The page's own files, squeezed once per build: the drawing engine alone is 7 MB, which a phone
+ * on the tailnet would otherwise fetch whole. Keyed by path and when it was built.
+ */
+const squeezed = new Map<string, { at: number; br: Promise<Buffer>; gz: Promise<Buffer> }>()
+const SQUEEZE = new Set(['.html', '.js', '.css', '.wasm', '.svg', '.json'])
+function squeeze(path: string, at: number) {
+  let z = squeezed.get(path)
+  if (z?.at !== at) {
+    const raw = readFile(path)
+    z = { at, br: raw.then(b => promisify(brotliCompress)(b, { params: { [zlib.BROTLI_PARAM_QUALITY]: 6, [zlib.BROTLI_PARAM_SIZE_HINT]: b.length } })), gz: raw.then(b => promisify(gzip)(b, { level: 6 })) }
+    squeezed.set(path, z)
+  }
+  return z
+}
+
 async function sendFile(req: IncomingMessage, res: ServerResponse, path: string, under?: string) {
   if (under && !resolve(path).startsWith(resolve(under) + sep)) return sendJSON(res, 404, { error: 'Not found' })
   const s = await stat(path).catch(() => null)
   if (!s?.isFile()) return sendJSON(res, 404, { error: 'Not found' })
-  const head: Record<string, string | number> = { 'content-type': TYPES[extname(path).toLowerCase()] ?? 'application/octet-stream', 'accept-ranges': 'bytes', 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' }
+  // The build names what it makes by its contents, so a name under assets/ never changes what it holds.
+  const forever = !!under && resolve(path).startsWith(join(resolve(under), 'assets') + sep)
+  const tag = `W/"${s.size.toString(36)}-${Math.floor(s.mtimeMs).toString(36)}"`
+  const head: Record<string, string | number> = { 'content-type': TYPES[extname(path).toLowerCase()] ?? 'application/octet-stream', 'accept-ranges': 'bytes', 'cache-control': forever ? 'public, max-age=31536000, immutable' : 'no-cache', etag: tag, 'x-content-type-options': 'nosniff' }
   // An SVG opened on its own is a page and could run script against this server.
   if (extname(path).toLowerCase() === '.svg') head['content-security-policy'] = 'sandbox'
+  // Unchanged since the browser last had it: it keeps what it has.
+  if (!req.headers.range && req.headers['if-none-match']?.split(/\s*,\s*/).includes(tag)) { res.writeHead(304, head); return res.end() }
+  const accepts = String(req.headers['accept-encoding'] ?? '')
+  if (under && !req.headers.range && SQUEEZE.has(extname(path).toLowerCase()) && /\b(br|gzip)\b/.test(accepts)) {
+    const br = /\bbr\b/.test(accepts), z = squeeze(path, s.mtimeMs), body = await (br ? z.br : z.gz)
+    delete head['accept-ranges']
+    res.writeHead(200, { ...head, 'content-encoding': br ? 'br' : 'gzip', vary: 'accept-encoding', 'content-length': body.length })
+    return res.end(req.method === 'HEAD' ? undefined : body)
+  }
   // Clips are read in ranges rather than downloaded whole.
   const m = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? '')
   const from = m ? Number(m[1]) : 0, to = m?.[2] ? Math.min(Number(m[2]), s.size - 1) : s.size - 1
