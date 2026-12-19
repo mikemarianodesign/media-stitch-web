@@ -699,6 +699,8 @@ events.onmessage = e => {
     settle()
     filesChanged(opened)
     if (m.doc) haveAll(m.doc.boards).then(got => { if (got) { remeasure(); changed() } })
+    // The page is running and knows what is open: anything still coming shows on the canvas instead.
+    document.getElementById('boot')?.remove()
     if (m.note) toast(m.note)
   } else if (m.type === 'say') {
     toast(m.text, m.stay)

@@ -166,6 +166,14 @@ dialog.ideas { width: min(1080px, 94vw); max-height: 92vh; padding: 20px 24px; o
 .ideas footer { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line) } .ideas textarea { flex: 1; resize: none; font: inherit; color: inherit; background: #ffffff10; border: 0; border-radius: 6px; padding: 8px 10px; field-sizing: content; max-height: 120px }
 @media (max-width: 760px) { .choices { grid-template-columns: 1fr } }
 
+/* Loading: the whole window until the page is running, then a pill on the canvas for what is still coming. */
+#boot { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: var(--bg); color: var(--dim); font-size: 13px }
+#busy { position: absolute; top: 12px; left: 50%; translate: -50%; z-index: 5; margin: 0; display: flex; align-items: center; gap: 8px; padding: 6px 12px 6px 10px; border-radius: 99px; background: var(--panel); box-shadow: 0 0 0 1px #ffffff14, 0 4px 14px #0006; color: var(--dim); white-space: nowrap; pointer-events: none }
+#busy[hidden] { display: none }
+:is(#boot, #busy) i { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #ffffff26; border-top-color: var(--accent); animation: spin .8s linear infinite }
+#boot i { width: 22px; height: 22px; border-width: 2.5px }
+@keyframes spin { to { rotate: 1turn } }
+
 /* Phone: the canvas has the screen; play and the playhead under it; one panel at a time from the
    bar at the bottom, under the canvas, which shrinks to make room. phone.ts sets data-sheet. */
 #phonetabs { display: none }

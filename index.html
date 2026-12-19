@@ -6,6 +6,7 @@
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/src/web/style.css">
 <body>
+  <div id="boot" role="status"><i></i>Loading Media Stitch Web…</div>
   <header>
     <button id="panel" class="plain" data-icon="left_panel_close" title="Hide layers (⌘\)"></button>
     <button id="browse" class="plain" data-icon="grid_view" title="All files (⌘O)"></button>
@@ -38,6 +39,7 @@
     <svg id="overlay"></svg>
     <div id="editor" hidden><div id="words" contenteditable="plaintext-only" spellcheck="true"></div></div>
     <p id="toast" hidden></p>
+    <p id="busy" role="status" hidden><i></i><span></span></p>
     <div id="tools" role="toolbar" aria-label="Add">
       <button class="plain" data-add="text" data-icon="title" title="Text (T)"></button>
       <button class="plain" data-add="rectangle" data-icon="crop_square" title="Rectangle (R)"></button>

@@ -5,6 +5,7 @@ import { ALL_FORMATS, CanvasSink, Input, UrlSource, type InputVideoTrack } from 
 import { FPS, ancestors, shownMedia, isVisible, layerEnd, pictureTime, type Board, type Layer } from '../core/model.ts'
 import type { Assets, Renderer } from '../render/skia.ts'
 import { premultipliedImage } from '../render/pixels.ts'
+import { busy } from './ui.ts'
 
 type Frame = HTMLCanvasElement | OffscreenCanvas
 /** A vector's long side, in pixels, on the canvas and in screenshots: never less, never more. */
@@ -86,8 +87,8 @@ export class Media {
   private track(file: string): Promise<InputVideoTrack> {
     let p = this.tracks.get(file)
     if (!p) {
-      p = new Input({ formats: ALL_FORMATS, source: new UrlSource(new URL(this.clip(file), location.href)) })
-        .getPrimaryVideoTrack().then(t => t ?? Promise.reject(new Error(`${file} has no picture`)))
+      p = busy('Preparing video', new Input({ formats: ALL_FORMATS, source: new UrlSource(new URL(this.clip(file), location.href)) })
+        .getPrimaryVideoTrack().then(t => t ?? Promise.reject(new Error(`${file} has no picture`))))
       this.tracks.set(file, p)
     }
     return p

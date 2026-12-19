@@ -71,7 +71,7 @@ const TYPES: Record<string, string> = {
  * on the tailnet would otherwise fetch whole. Keyed by path and when it was built.
  */
 const squeezed = new Map<string, { at: number; br: Promise<Buffer>; gz: Promise<Buffer> }>()
-const SQUEEZE = new Set(['.html', '.js', '.css', '.wasm', '.svg', '.json'])
+const SQUEEZE = new Set(['.html', '.js', '.css', '.wasm', '.svg', '.json', '.ttf', '.otf'])
 function squeeze(path: string, at: number) {
   let z = squeezed.get(path)
   if (z?.at !== at) {
@@ -82,12 +82,13 @@ function squeeze(path: string, at: number) {
   return z
 }
 
-async function sendFile(req: IncomingMessage, res: ServerResponse, path: string, under?: string) {
+/** `versioned`: the link names this version of the file (a font's ?v=), so it may be kept for good. */
+async function sendFile(req: IncomingMessage, res: ServerResponse, path: string, under?: string, versioned = false) {
   if (under && !resolve(path).startsWith(resolve(under) + sep)) return sendJSON(res, 404, { error: 'Not found' })
   const s = await stat(path).catch(() => null)
   if (!s?.isFile()) return sendJSON(res, 404, { error: 'Not found' })
   // The build names what it makes by its contents, so a name under assets/ never changes what it holds.
-  const forever = !!under && resolve(path).startsWith(join(resolve(under), 'assets') + sep)
+  const forever = versioned || !!under && resolve(path).startsWith(join(resolve(under), 'assets') + sep)
   const tag = `W/"${s.size.toString(36)}-${Math.floor(s.mtimeMs).toString(36)}"`
   const head: Record<string, string | number> = { 'content-type': TYPES[extname(path).toLowerCase()] ?? 'application/octet-stream', 'accept-ranges': 'bytes', 'cache-control': forever ? 'public, max-age=31536000, immutable' : 'no-cache', etag: tag, 'x-content-type-options': 'nosniff' }
   // An SVG opened on its own is a page and could run script against this server.
@@ -95,7 +96,7 @@ async function sendFile(req: IncomingMessage, res: ServerResponse, path: string,
   // Unchanged since the browser last had it: it keeps what it has.
   if (!req.headers.range && req.headers['if-none-match']?.split(/\s*,\s*/).includes(tag)) { res.writeHead(304, head); return res.end() }
   const accepts = String(req.headers['accept-encoding'] ?? '')
-  if (under && !req.headers.range && SQUEEZE.has(extname(path).toLowerCase()) && /\b(br|gzip)\b/.test(accepts)) {
+  if ((under || versioned) && !req.headers.range && SQUEEZE.has(extname(path).toLowerCase()) && /\b(br|gzip)\b/.test(accepts)) {
     const br = /\bbr\b/.test(accepts), z = squeeze(path, s.mtimeMs), body = await (br ? z.br : z.gz)
     delete head['accept-ranges']
     res.writeHead(200, { ...head, 'content-encoding': br ? 'br' : 'gzip', vary: 'accept-encoding', 'content-length': body.length })
@@ -206,7 +207,11 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     return transport.handleRequest(req, res)
   }
   if (path === '/api/events') return page.join(res, new URL(req.url!, address).searchParams.has('phone'))
-  if (path === '/api/fonts' && !post) return sendJSON(res, 200, (await fonts()).map(f => ({ family: f.family, weight: f.weight, file: f.file, url: `/fonts/${encodeURIComponent(f.family)}/${f.weight}` })))
+  // Each link names the version of the file, so the browser can keep it for good and never has to ask again.
+  if (path === '/api/fonts' && !post) return sendJSON(res, 200, await Promise.all((await fonts()).map(async f => {
+    const s = await stat(f.path).catch(() => null)
+    return { family: f.family, weight: f.weight, file: f.file, url: `/fonts/${encodeURIComponent(f.family)}/${f.weight}?v=${s ? `${s.size.toString(36)}-${Math.floor(s.mtimeMs).toString(36)}` : 0}` }
+  })))
   if ((path === '/api/undo' || path === '/api/redo') && post) {
     const redo = path === '/api/redo'
     if (await (redo ? store.redo() : store.undo())) page.show(redo ? 'Redone' : 'Undone')
@@ -283,7 +288,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   if (path.startsWith('/api/watch/')) return sendFile(req, res, page.watching.get(path.slice(11)) ?? '')
   if (path.startsWith('/fonts/')) {
     const [, , family, weight] = path.split('/')
-    return sendFile(req, res, (await fonts()).find(f => f.family === family && f.weight === Number(weight))?.path ?? '')
+    return sendFile(req, res, (await fonts()).find(f => f.family === family && f.weight === Number(weight))?.path ?? '', undefined, q.has('v'))
   }
   if (path.startsWith('/media/')) {
     const [, , project = '', file = ''] = parts

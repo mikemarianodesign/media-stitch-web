@@ -24,6 +24,26 @@ export function toast(text: string, stay = false) {
   clearTimeout(toastTimer)
   if (!stay) toastTimer = window.setTimeout(() => { t.hidden = true }, 4000)
 }
+/**
+ * What is still on its way (fonts, a video's first frames), shown on the canvas while it is. Only after a
+ * moment, so what comes at once never flashes up. Returns what it was given.
+ */
+const waiting = new Map<string, number>()
+let busyTimer = 0
+export function busy<T>(what: string, p: Promise<T>): Promise<T> {
+  waiting.set(what, (waiting.get(what) ?? 0) + 1)
+  showBusy()
+  const done = () => { const n = (waiting.get(what) ?? 1) - 1; if (n) waiting.set(what, n); else waiting.delete(what); showBusy() }
+  p.then(done, done)
+  return p
+}
+function showBusy() {
+  const b = $('busy')
+  clearTimeout(busyTimer)
+  if (!waiting.size) { b.hidden = true; return }
+  const say = () => { b.querySelector('span')!.textContent = [...waiting.keys()].join(' · ') + '…'; b.hidden = false }
+  if (b.hidden) busyTimer = window.setTimeout(say, 300); else say()
+}
 /** Run something that may fail, and say so if it does. */
 export const attempt = async (f: () => unknown) => { try { await f() } catch (e) { toast((e as Error).message) } }
 

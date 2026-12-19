@@ -5,7 +5,7 @@ import type { Board } from '../core/model.ts'
 import type { Renderer } from '../render/skia.ts'
 import { icon } from './icons.ts'
 import { doc, post } from './state.ts'
-import { el, toast } from './ui.ts'
+import { busy, el, toast } from './ui.ts'
 
 export interface Font { family: string; weight: number; url: string; file?: string }
 /** The fonts that are on this computer, with their weights. */
@@ -14,40 +14,56 @@ export const weightsOf = (family: string): number[] => here.get(family) ?? googl
 
 let renderer: Renderer
 const held = new Set<string>()
-export async function loadFonts(r: Renderer = renderer): Promise<Font[]> {
-  renderer = r
-  const list: Font[] = await (await fetch('/api/fonts')).json()
+/** Every font the server has. Only those in use are loaded: there can be hundreds (44 MB), and a phone fetched them all to open one file. */
+let list: Font[] = []
+/** Inter is what anything falls back to, so it is always there. */
+const ALWAYS = 'Inter'
+
+async function load(fonts: Font[]) {
   // A font picked up halfway would be drawn in whatever weight came first.
-  await Promise.all(list.filter(f => !held.has(f.url)).map(async f => {
+  await Promise.all(fonts.filter(f => !held.has(f.url)).map(async f => {
     held.add(f.url)
     try {
       const data = await (await fetch(f.url)).arrayBuffer()
       // Twice: for the canvas, and for the box you type into.
       document.fonts.add(await new FontFace(f.family, data.slice(0), { weight: String(f.weight) }).load())
-      r.addFont(f.family, data)
+      renderer.addFont(f.family, data)
     } catch (e) { held.delete(f.url); console.warn(`Could not load ${f.family}`, e) }
   }))
+}
+/** Load these families, every weight the server has of each. */
+const loadFamilies = (families: Set<string>) => load(list.filter(f => families.has(f.family)))
+
+/** What fonts there are, and the ones in use loaded: the families already loaded (new weights may have come), Inter, and `also`. */
+export async function loadFonts(to: Renderer = renderer, also: string[] = []): Promise<Font[]> {
+  renderer = to
+  list = await (await fetch('/api/fonts')).json()
   here = new Map()
   for (const f of list) here.set(f.family, [...here.get(f.family) ?? [], f.weight].sort((a, b) => a - b))
+  await loadFamilies(new Set([ALWAYS, ...renderer.families, ...also]))
   return list
 }
 
 const coming = new Map<string, Promise<void>>(), failed = new Map<string, number>()
-/** Have a family, fetching it if it is one of Google's. */
+/** Have a family: loaded from the server if it has it, else fetched from Google first. */
 export function have(family: string): Promise<void> {
-  if (renderer.families.has(family) || !google.has(family)) return Promise.resolve()
-  let p = coming.get(family)
-  if (!p) {
+  if (renderer.families.has(family)) return Promise.resolve()
+  const was = coming.get(family)
+  if (was) return was
+  let p: Promise<void>
+  if (here.has(family)) p = busy('Loading fonts', loadFamilies(new Set([family])))
+  else if (google.has(family)) {
     toast(`Getting ${family}…`, true)
-    p = post('/api/google', { family }).then(() => loadFonts()).then(() => { toast(`Got ${family}`) }).finally(() => coming.delete(family))
-    coming.set(family, p)
-  }
+    p = busy('Loading fonts', post('/api/google', { family }).then(() => loadFonts(renderer, [family]))).then(() => { toast(`Got ${family}`) })
+  } else return Promise.resolve()
+  p = p.finally(() => coming.delete(family))
+  coming.set(family, p)
   return p
 }
 /** Have every font some boards use. One that cannot be had is drawn in Inter, and tried again later. */
 export async function haveAll(boards: Board[]): Promise<boolean> {
   const missing = [...new Set(boards.flatMap(b => b.layers).filter(l => l.type === 'text').map(l => l.font))]
-    .filter(f => !renderer.families.has(f) && google.has(f) && Date.now() - (failed.get(f) ?? 0) > 30_000)
+    .filter(f => !renderer.families.has(f) && (here.has(f) || google.has(f)) && Date.now() - (failed.get(f) ?? 0) > 30_000)
   await Promise.all(missing.map(f => have(f).catch(e => { failed.set(f, Date.now()); toast(e.message) })))
   return missing.length > 0
 }
@@ -61,7 +77,9 @@ function sample(family: string): Promise<string> {
   if (!p) {
     // An icon font has no letters to show its name in.
     const f = google.get(family)
-    p = renderer.families.has(family) || f?.category === 'Icons' ? Promise.resolve(f?.category === 'Icons' ? 'Inter' : family) : (async () => {
+    // One that is only on this computer is loaded to show it: there is no Google sample of it.
+    p = !f && here.has(family) ? loadFamilies(new Set([family])).then(() => family)
+      : renderer.families.has(family) || f?.category === 'Icons' ? Promise.resolve(f?.category === 'Icons' ? 'Inter' : family) : (async () => {
       const css = await (await fetch(`https://fonts.googleapis.com/css2?${new URLSearchParams({ family: f?.from?.family ?? family, text: family })}`)).text()
       const url = /url\((https:\/\/fonts\.gstatic\.com\/[^)]+)\)/.exec(css)?.[1]
       if (!url) throw new Error('no sample')
