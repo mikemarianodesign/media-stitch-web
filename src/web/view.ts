@@ -144,6 +144,45 @@ export function startView(onMove: () => void) {
   stage.addEventListener('pointerup', end)
   stage.addEventListener('pointercancel', end)
 
+  // Two fingers pinch and pan the canvas. One finger is the mouse, so a second one landing calls
+  // off whatever the first began, and the rest of the gesture, until every finger is up, is the view's.
+  const fingers = new Map<number, { x: number; y: number }>()
+  let pinch: { d: number; x: number; y: number } | null = null, callingOff = false
+  const middle = () => {
+    const [a, b] = [...fingers.values()], r = stage.getBoundingClientRect()
+    return { d: Math.hypot(a!.x - b!.x, a!.y - b!.y) || 1, x: (a!.x + b!.x) / 2 - r.left, y: (a!.y + b!.y) / 2 - r.top }
+  }
+  stage.addEventListener('pointerdown', e => {
+    if (e.pointerType !== 'touch') return
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    if (fingers.size < 2 && !pinch) return
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    callingOff = true
+    if (!pinch) for (const id of fingers.keys()) if (id !== e.pointerId) stage.dispatchEvent(new PointerEvent('pointercancel', { pointerId: id, pointerType: 'touch' }))
+    callingOff = false
+    stage.setPointerCapture(e.pointerId)
+    if (fingers.size === 2) pinch = middle()
+  }, true)
+  stage.addEventListener('pointermove', e => {
+    if (!fingers.has(e.pointerId)) return
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    if (!pinch) return
+    e.stopImmediatePropagation()
+    if (fingers.size !== 2) return
+    const m = middle()
+    zoomTo(view.k * m.d / pinch.d, m.x, m.y)
+    pan(m.x - pinch.x, m.y - pinch.y)
+    pinch = m
+  }, true)
+  for (const kind of ['pointerup', 'pointercancel'] as const) stage.addEventListener(kind, e => {
+    if (callingOff || !fingers.delete(e.pointerId) || !pinch) return
+    e.stopImmediatePropagation()
+    if (!fingers.size) pinch = null
+    // With one finger left it is not a pinch, but it is still not a press.
+    else if (fingers.size === 2) pinch = middle()
+  }, true)
+
   picker.onchange = () => {
     const v = picker.value
     if (v === 'fit') fitAll()

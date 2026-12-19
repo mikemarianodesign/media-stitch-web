@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Media Stitch Web</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/src/web/style.css">
@@ -58,6 +58,12 @@
     <div id="rulerbar"><i id="corner"></i><div id="ruler"><div id="ticks"></div><i id="head"></i></div></div>
     <div id="rows"></div>
   </section>
+  <nav id="phonetabs" aria-label="Panels">
+    <button class="plain" data-sheet="layers" data-icon="table_rows">Layers</button>
+    <button class="plain" data-sheet="inspector" data-icon="edit">Properties</button>
+    <button class="plain" data-sheet="timeline" data-icon="animation">Timeline</button>
+    <button class="plain" data-sheet="files" data-icon="grid_view">Files</button>
+  </nav>
   <div class="grip" data-pane="left" role="separator" aria-orientation="vertical" aria-label="Resize layers" tabindex="0"></div>
   <div class="grip" data-pane="right" role="separator" aria-orientation="vertical" aria-label="Resize properties" tabindex="0"></div>
   <div class="grip" data-pane="bottom" role="separator" aria-orientation="horizontal" aria-label="Resize timeline" tabindex="0"></div>

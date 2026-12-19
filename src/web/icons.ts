@@ -39,6 +39,8 @@ document.body.append(tip)
 let timer = 0, over: HTMLElement | null = null
 const hide = () => { clearTimeout(timer); tip.hidden = true; over = null }
 document.addEventListener('pointerover', e => {
+  // A finger has no hover: a tap would leave a tip up until the next one.
+  if (e.pointerType !== 'mouse') return hide()
   const el = (e.target as Element).closest<HTMLElement>('[title], [data-tip]')
   if (el === over) return
   hide()

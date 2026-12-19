@@ -165,3 +165,41 @@ dialog.ideas { width: min(1080px, 94vw); max-height: 92vh; padding: 20px 24px; o
 .choices h3 { margin: 14px 0 6px; font-size: 14px; display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline } .choices h3 small { color: var(--accent); font-weight: 600 } .choices p { flex: 1; line-height: 1.45 } .choices button { justify-content: center }
 .ideas footer { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line) } .ideas textarea { flex: 1; resize: none; font: inherit; color: inherit; background: #ffffff10; border: 0; border-radius: 6px; padding: 8px 10px; field-sizing: content; max-height: 120px }
 @media (max-width: 760px) { .choices { grid-template-columns: 1fr } }
+
+/* Phone: the canvas has the screen; play and the playhead under it; one panel at a time from the
+   bar at the bottom, under the canvas, which shrinks to make room. phone.ts sets data-sheet. */
+#phonetabs { display: none }
+@media (max-width: 760px) {
+  body, body.nolayers, body.notimeline { height: 100dvh; grid-template: calc(48px + env(safe-area-inset-top)) minmax(0, 1fr) 0 71px calc(56px + env(safe-area-inset-bottom)) / minmax(0, 1fr) }
+  body:is([data-sheet=layers], [data-sheet=inspector]) { grid-template-rows: calc(48px + env(safe-area-inset-top)) minmax(0, 1fr) 46dvh 71px calc(56px + env(safe-area-inset-bottom)) }
+  body[data-sheet=timeline] { grid-template-rows: calc(48px + env(safe-area-inset-top)) minmax(0, 1fr) 0 46dvh calc(56px + env(safe-area-inset-bottom)) }
+  body > header { grid-area: 1 / 1; padding: env(safe-area-inset-top) 8px 0; gap: 2px }
+  body > header :is(#panel, [data-new], .rule, #boards, #zoomout, #zoom, #zoomin, [data-settings=agents]) { display: none }
+  body > header .file { flex: 1; min-width: 0 } body > header .file select { width: 100% } body > header .grow { display: none }
+  #export { font-size: 0; gap: 0; padding: 0 10px }
+  #stage { grid-area: 2 / 1; padding: 12px 12px 72px }
+  #layers, #inspector { grid-area: 3 / 1; display: none; border: 0; border-top: 1px solid var(--line) }
+  body[data-sheet=layers] #layers, body[data-sheet=inspector] #inspector { display: flex; visibility: visible }
+  #inspector { flex-direction: column }
+  #timeline { grid-area: 4 / 1; --name: 160px }
+  body:not([data-sheet=timeline]) #timeline { overflow: hidden }
+  /* Closed, it is play and a ruler to scrub, the width of the screen. */
+  body:not([data-sheet=timeline]) #timeline { --name: 22px }
+  body:not([data-sheet=timeline]) :is(#rows, #timefit) { visibility: hidden }
+  body:not([data-sheet=timeline]) #timeline #rulerbar { visibility: visible }
+  #timein, #timeout { display: none } #clock { white-space: nowrap; margin-left: 6px }
+  /* The desktop's collapsed timeline does not stop it opening here. */
+  body[data-sheet=timeline] #timeline { overflow: auto } body[data-sheet=timeline] #timeline :is(#rulerbar, #rows, #timefit) { visibility: visible }
+  #lower, .grip { display: none }
+  #transport { padding: 0 8px }
+  #phonetabs { grid-area: 5 / 1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding-bottom: env(safe-area-inset-bottom); background: var(--panel); border-top: 1px solid var(--line) }
+  #phonetabs button { width: auto; height: 56px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 11px; color: var(--dim); border-radius: 0 }
+  #phonetabs button svg { width: 22px; height: 22px }
+  #phonetabs button[aria-pressed=true] { color: var(--text); background: #ffffff0d }
+  #tools { max-width: calc(100% - 16px); overflow-x: auto; scrollbar-width: none }
+  #browser header { flex-wrap: wrap; height: auto; padding: env(safe-area-inset-top) 8px 8px; row-gap: 6px } #browser .find { order: 9; flex: 1 0 100%; width: auto }
+  #browser #newproject { font-size: 0; gap: 0; padding: 0 8px }
+  #filegrid { padding: 16px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 16px 12px }
+  dialog:not(#browser) { max-width: calc(100vw - 24px) }
+  #inspector .plain, #layers .plain { min-width: 32px; min-height: 32px }
+}

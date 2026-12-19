@@ -26,6 +26,7 @@ import { follow, startTimeline, timeline } from './timeline.ts'
 import { addFonts, isFont, showSettings, startSettings } from './settings.ts'
 import { filesChanged, newFileProject, showFiles, startFiles } from './files.ts'
 import { $, attempt, el, menu, toast, topmost } from './ui.ts'
+import { startPhone } from './phone.ts'
 
 const ck: CanvasKit = await CanvasKitInit({ locateFile: () => wasm })
 const renderer = new Renderer(ck)
@@ -598,6 +599,7 @@ function thumbnail(name: string): Promise<string> {
   return p
 }
 startFiles(thumbnail, showSettings)
+startPhone()
 startSettings(() => loadFonts())
 async function job(m: any) {
   try {
